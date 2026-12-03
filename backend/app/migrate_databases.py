@@ -56,6 +56,9 @@ def migrate_all() -> None:
         logger.info("Migrated %s to head", name)
 
 
+    from app.live.provision import provision
+    provision([name for name, _ in databases])
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     migrate_all()

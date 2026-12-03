@@ -18,7 +18,7 @@ engine = create_engine(
     pool_pre_ping=True,
     pool_size=10,
     max_overflow=20,
-    echo=settings.DEBUG,
+    echo=False, hide_parameters=True,
 )
 
 # Thread-local session factory
@@ -101,7 +101,7 @@ class BranchDatabaseManager:
                 pool_pre_ping=True,
                 pool_size=5,
                 max_overflow=10,
-                echo=settings.DEBUG,
+                echo=False, hide_parameters=True,
             )
         return cls._engines[key]
 

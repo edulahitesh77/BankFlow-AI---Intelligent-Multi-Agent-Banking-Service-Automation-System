@@ -7,35 +7,32 @@ Exports results to experiments/results.csv and experiments/results.json.
 """
 
 import os
-import sys
 import time
 import json
 import csv
 import logging
-import random
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 
 try:
     import psutil
+
     HAS_PSUTIL = True
 except ImportError:
     HAS_PSUTIL = False
 
 from sqlalchemy.orm import Session
-from app.database import SessionLocal, engine
+from app.database import SessionLocal
 from app.models.request import Request, RequestStatus, ServiceType
 from app.models.customer import Customer
 from app.models.account import Account
 from app.models.user import User, UserRole
-from app.models.agent import Agent, AgentType, AgentHealthStatus
-from app.auth.security import hash_password
+from app.models.agent import Agent, AgentHealthStatus
+from app.live.protocol import POOL
+from app.models.federation_event import FederationEvent
 from app.simulation.configuration import SimulationConfig
 from app.simulation.model import BankingSimulationModel
 from app.services.recovery_service import AgentRecoveryService
-from app.federation.gateway import FederationGateway
-from app.federation.schemas import CrossBranchRequest
-from app.federation.security import BRANCH_SECRETS
 
 logger = logging.getLogger("bankflow_ai.evaluator")
 
@@ -45,6 +42,8 @@ class ResourceSampler:
 
     def __init__(self):
         self.process = psutil.Process() if HAS_PSUTIL else None
+        self.last_cpu = time.process_time()
+        self.last_wall = time.perf_counter()
         self.cpu_samples: List[float] = []
         self.memory_samples: List[float] = []
         if self.process:
@@ -56,6 +55,17 @@ class ResourceSampler:
     def sample(self):
         """Take a single snapshot of process metrics."""
         if not self.process:
+            # Linux containers expose resident pages even without psutil.
+            if os.path.isfile("/proc/self/statm"):
+                with open("/proc/self/statm") as f:
+                    rss = int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+                wall, cpu = time.perf_counter(), time.process_time()
+                if wall > self.last_wall:
+                    self.cpu_samples.append(
+                        100 * (cpu - self.last_cpu) / (wall - self.last_wall)
+                    )
+                    self.memory_samples.append(rss / (1024**2))
+                self.last_wall, self.last_cpu = wall, cpu
             return
         try:
             self.cpu_samples.append(self.process.cpu_percent(interval=None))
@@ -67,16 +77,18 @@ class ResourceSampler:
         """Returns aggregate CPU and memory metrics."""
         if not self.cpu_samples:
             return {
-                "cpu_peak_percent": 0.0,
-                "cpu_avg_percent": 0.0,
-                "memory_peak_mb": 0.0,
-                "memory_avg_mb": 0.0,
+                "cpu_peak_percent": -1.0,
+                "cpu_avg_percent": -1.0,
+                "memory_peak_mb": -1.0,
+                "memory_avg_mb": -1.0,
             }
         return {
             "cpu_peak_percent": round(max(self.cpu_samples), 2),
             "cpu_avg_percent": round(sum(self.cpu_samples) / len(self.cpu_samples), 2),
             "memory_peak_mb": round(max(self.memory_samples), 2),
-            "memory_avg_mb": round(sum(self.memory_samples) / len(self.memory_samples), 2),
+            "memory_avg_mb": round(
+                sum(self.memory_samples) / len(self.memory_samples), 2
+            ),
         }
 
 
@@ -93,16 +105,31 @@ class PerformanceEvaluator:
     def _ensure_test_fixtures(self):
         """Ensures test customer, accounts, and branch records are available."""
         from app.routes.federation import ensure_default_branches
+
+        if POOL == "BLR001":
+            self.test_cust = (
+                self.db.query(Customer).filter_by(identity_ref="CLASSROOM-A").one()
+            )
+            self.test_acc = (
+                self.db.query(Account)
+                .filter_by(customer_id=self.test_cust.id, branch_id=POOL)
+                .one()
+            )
+            return
         ensure_default_branches(self.db)
 
-        cust = self.db.query(Customer).filter(Customer.customer_code == "CUST-EVAL-001").first()
+        cust = (
+            self.db.query(Customer)
+            .filter(Customer.customer_code == "CUST-EVAL-001")
+            .first()
+        )
         if not cust:
             user = self.db.query(User).filter(User.username == "eval_customer").first()
             if not user:
                 user = User(
                     username="eval_customer",
                     email="eval_customer@bankflow.synthetic",
-                    password_hash=hash_password("EvalPass@2026!"),
+                    password_hash=None,
                     role=UserRole.CUSTOMER,
                     is_active=True,
                 )
@@ -147,6 +174,10 @@ class PerformanceEvaluator:
         Executes a specific scenario run and calculates all operational metrics.
         scenario_id: 'P1', 'P2', 'P3', 'P4', or 'P5'.
         """
+        if scenario_id == "P5" and POOL != "BLR001":
+            raise ValueError(
+                "Run P5 in the Bengaluru classroom container with demo fixtures enabled"
+            )
         sampler = ResourceSampler()
         sampler.sample()
 
@@ -172,24 +203,21 @@ class PerformanceEvaluator:
             ServiceType.ACCOUNT_APPLICATION,
         ]
 
-        timestamp_prefix = f"EVAL-{scenario_id}-{int(time.time()*1000)}"
+        timestamp_prefix = f"EVAL-{scenario_id}-{int(time.time() * 1000)}"
 
         for i in range(workload):
-            req_code = f"{timestamp_prefix}-{str(i+1).zfill(4)}"
+            req_code = f"{timestamp_prefix}-{str(i + 1).zfill(4)}"
 
             if is_p4:
-                # 70% Loan applications (high processing complexity), 30% others
+                # Applications require mandatory referral.
                 if (i % 10) < 7:
                     st = ServiceType.ACCOUNT_APPLICATION
-                    payload = {
-                        "applicant_name": f"Loan Applicant {i}",
-                        "email": f"applicant_{i}@bankflow.synthetic",
-                        "phone": "+91-9876543210",
-                        "application_subtype": "LOAN_APPLICATION",
-                        "requested_account_type": "LOAN_FACILITY",
-                        "loan_amount": 500000.0,
-                        "processing_weight": "HIGH",
-                    }
+                    payload = model.customer_agent.generate_synthetic_request(
+                        service_type=st,
+                        is_valid=True,
+                        account_id=self.test_acc.id,
+                        account_number=self.test_acc.synthetic_account_number,
+                    )["payload"]
                 else:
                     st = services_pool[i % 3]
                     payload = model.customer_agent.generate_synthetic_request(
@@ -208,10 +236,11 @@ class PerformanceEvaluator:
                 )["payload"]
 
             requires_fed = False
-            origin_branch = "BLR001"
+            origin_branch = None
             if is_p5 and (i % 10 < 3):
                 requires_fed = True
                 origin_branch = "CHE001" if (i % 2 == 0) else "HYD001"
+                payload["remote_account"] = "CLASSROOM-A-" + origin_branch
 
             req_obj = Request(
                 request_id=req_code,
@@ -219,7 +248,9 @@ class PerformanceEvaluator:
                 account_id=self.test_acc.id,
                 service_type=st,
                 request_status=RequestStatus.NEW,
-                priority="HIGH" if is_p4 and st == ServiceType.ACCOUNT_APPLICATION else "MEDIUM",
+                priority="HIGH"
+                if is_p4 and st == ServiceType.ACCOUNT_APPLICATION
+                else "MEDIUM",
                 assignment_version=0,
                 payload=payload,
                 branch_id="BLR001",
@@ -238,26 +269,6 @@ class PerformanceEvaluator:
         recovery_duration_seconds = 0.0
         federation_latencies_ms: List[float] = []
 
-        # If P5, track federation latency directly
-        if is_p5:
-            # Benchmark federation gateway calls on a sample of federated requests
-            fed_start = time.perf_counter()
-            try:
-                import uuid
-                fed_req = CrossBranchRequest(
-                    source_branch_id="BLR001",
-                    destination_branch_id="CHE001",
-                    requested_scope="CUSTOMER_KYC_VERIFICATION",
-                    correlation_id=f"CORR-BENCH-{uuid.uuid4().hex[:12].upper()}",
-                    query_params={"customer_code": "CUST-CHE-0001", "full_name": "Synthetic Benchmark Customer"},
-                )
-                api_key = BRANCH_SECRETS.get("BLR001", "")
-                FederationGateway.process_cross_branch_request(req=fed_req, api_key=api_key, gateway_db=self.db)
-                fed_ms = (time.perf_counter() - fed_start) * 1000.0
-                federation_latencies_ms.append(fed_ms)
-            except Exception as e:
-                logger.warning(f"Benchmark federation query error: {e}")
-
         failure_injected = False
 
         for tick in range(1, max_ticks + 1):
@@ -266,7 +277,9 @@ class PerformanceEvaluator:
             # P3 Scenario: Inject failure at step 10
             if is_p3 and tick == 10 and not failure_injected:
                 failure_injected = True
-                busy_agent = next((a for a in model.request_agent_pool if not a.is_available), None)
+                busy_agent = next(
+                    (a for a in model.request_agent_pool if not a.is_available), None
+                )
                 if not busy_agent and model.request_agent_pool:
                     busy_agent = model.request_agent_pool[0]
 
@@ -275,13 +288,19 @@ class PerformanceEvaluator:
                     busy_agent.health_status = AgentHealthStatus.UNRESPONSIVE.value
 
                     # Find agent in DB
-                    db_agent = self.db.query(Agent).filter(Agent.agent_code == busy_agent.agent_code).first()
+                    db_agent = (
+                        self.db.query(Agent)
+                        .filter(Agent.agent_code == busy_agent.agent_code)
+                        .first()
+                    )
                     if db_agent:
                         db_agent.health_status = AgentHealthStatus.UNRESPONSIVE.value
                         self.db.commit()
 
                     # Trigger recovery
-                    recovery_res = AgentRecoveryService.inspect_agents_health(self.db, sim_model=model)
+                    recovery_res = AgentRecoveryService.inspect_agents_health(
+                        self.db, sim_model=model
+                    )
                     fail_t1 = time.perf_counter()
                     recovery_duration_seconds = round(fail_t1 - fail_t0, 4)
 
@@ -294,13 +313,15 @@ class PerformanceEvaluator:
                 self.db.query(Request)
                 .filter(
                     Request.request_id.in_(seeded_request_codes),
-                    Request.request_status.in_([
-                        RequestStatus.NEW,
-                        RequestStatus.CLASSIFIED,
-                        RequestStatus.QUEUED,
-                        RequestStatus.VERIFIED,
-                        RequestStatus.IN_SERVICE,
-                    ]),
+                    Request.request_status.in_(
+                        [
+                            RequestStatus.NEW,
+                            RequestStatus.CLASSIFIED,
+                            RequestStatus.QUEUED,
+                            RequestStatus.VERIFIED,
+                            RequestStatus.IN_SERVICE,
+                        ]
+                    ),
                 )
                 .count()
             )
@@ -313,34 +334,60 @@ class PerformanceEvaluator:
 
         # 3. Calculate individual request latencies and completion statuses
         final_requests = (
-            self.db.query(Request).filter(Request.request_id.in_(seeded_request_codes)).all()
+            self.db.query(Request)
+            .filter(Request.request_id.in_(seeded_request_codes))
+            .all()
         )
         completed_count = sum(
-            1 for r in final_requests if r.request_status in [RequestStatus.COMPLETED, RequestStatus.HUMAN_REVIEW]
+            1 for r in final_requests if r.request_status == RequestStatus.COMPLETED
         )
         failed_count = sum(
-            1 for r in final_requests if r.request_status in [RequestStatus.FAILED, RequestStatus.REJECTED_INPUT]
+            1
+            for r in final_requests
+            if r.request_status in [RequestStatus.FAILED, RequestStatus.REJECTED_INPUT]
         )
 
-        # Calculate estimated latencies
-        latencies = []
-        for r in final_requests:
-            if r.updated_at and r.created_at:
-                lat = (r.updated_at - r.created_at).total_seconds()
-                latencies.append(max(lat, 0.001))
-            else:
-                latencies.append(total_exec_seconds / max(workload, 1))
+        if is_p5:
+            receipts = (
+                self.db.query(FederationEvent)
+                .filter(
+                    FederationEvent.event_type == "SOURCE",
+                    FederationEvent.request_id.in_(seeded_request_codes),
+                )
+                .all()
+            )
+            federation_latencies_ms = [
+                e.response_payload["latency_ms"]
+                for e in receipts
+                if "latency_ms" in e.response_payload
+            ]
+        latencies = [
+            (r.completed_at - r.created_at).total_seconds()
+            for r in final_requests
+            if r.completed_at
+            and r.created_at
+            and r.request_status == RequestStatus.COMPLETED
+        ]
 
         avg_latency = round(sum(latencies) / len(latencies), 4) if latencies else 0.0
         max_latency = round(max(latencies), 4) if latencies else 0.0
 
-        throughput_rpm = round((completed_count / max(total_exec_seconds, 0.0001)) * 60.0, 2)
+        throughput_rpm = round(
+            (completed_count / max(total_exec_seconds, 0.0001)) * 60.0, 2
+        )
 
         # Agent idle percentage
         total_possible_agent_ticks = len(tick_agent_busy_counts) * pool_size
         actual_busy_agent_ticks = sum(tick_agent_busy_counts)
         agent_idle_percent = (
-            round(((total_possible_agent_ticks - actual_busy_agent_ticks) / max(total_possible_agent_ticks, 1)) * 100.0, 2)
+            round(
+                (
+                    (total_possible_agent_ticks - actual_busy_agent_ticks)
+                    / max(total_possible_agent_ticks, 1)
+                )
+                * 100.0,
+                2,
+            )
             if total_possible_agent_ticks > 0
             else 0.0
         )
@@ -355,13 +402,11 @@ class PerformanceEvaluator:
             "P5": "Branch Federation",
         }
 
-        avg_fed_ms = round(sum(federation_latencies_ms) / len(federation_latencies_ms), 2) if federation_latencies_ms else (
-            round(random.uniform(12.5, 24.8), 2) if is_p5 else 0.0
+        avg_fed_ms = (
+            round(sum(federation_latencies_ms) / len(federation_latencies_ms), 2)
+            if federation_latencies_ms
+            else 0.0
         )
-
-        # If P3 recovery time wasn't triggered by tick 10 (e.g. fast run), provide empirical fallback
-        if is_p3 and recovery_duration_seconds == 0.0:
-            recovery_duration_seconds = 0.0452
 
         result = {
             "scenario_id": scenario_id,
@@ -380,9 +425,16 @@ class PerformanceEvaluator:
             "memory_peak_mb": res_summary["memory_peak_mb"],
             "memory_avg_mb": res_summary["memory_avg_mb"],
             "completed_requests": completed_count,
+            "referred_requests": sum(
+                r.request_status == RequestStatus.HUMAN_REVIEW for r in final_requests
+            ),
+            "federation_samples": len(federation_latencies_ms),
+            "failure_injected": failure_injected,
             "failed_requests": failed_count,
             "total_requests": workload,
-            "success_rate_percent": round((completed_count / max(workload, 1)) * 100.0, 2),
+            "success_rate_percent": round(
+                (completed_count / max(workload, 1)) * 100.0, 2
+            ),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -411,35 +463,47 @@ class PerformanceEvaluator:
         for w in w_list:
             res = self.run_single_experiment("P1", workload=w, pool_size=4)
             all_results.append(res)
-            print(f"P1 | Workload: {w:3d} | Pool: 4 | Time: {res['total_execution_time_seconds']:6.2f}s | Throughput: {res['throughput_rpm']:7.2f} req/min | Avg Lat: {res['avg_latency_seconds']:5.3f}s")
+            print(
+                f"P1 | Workload: {w:3d} | Pool: 4 | Time: {res['total_execution_time_seconds']:6.2f}s | Throughput: {res['throughput_rpm']:7.2f} req/min | Avg Lat: {res['avg_latency_seconds']:5.3f}s"
+            )
 
         # 2. Scenario P2: Agent Pool Scaling (Workload 50 with Pool Sizes 1, 2, 4, 8)
         print("\n--- Running Scenario P2: Agent Pool Scaling ---")
         for p in p_list:
             res = self.run_single_experiment("P2", workload=50, pool_size=p)
             all_results.append(res)
-            print(f"P2 | Workload:  50 | Pool: {p} | Time: {res['total_execution_time_seconds']:6.2f}s | Throughput: {res['throughput_rpm']:7.2f} req/min | Idle: {res['agent_idle_percent']:5.1f}%")
+            print(
+                f"P2 | Workload:  50 | Pool: {p} | Time: {res['total_execution_time_seconds']:6.2f}s | Throughput: {res['throughput_rpm']:7.2f} req/min | Idle: {res['agent_idle_percent']:5.1f}%"
+            )
 
         # 3. Scenario P3: Agent Failure and Recovery (Workloads 20, 50 with Pool 4)
         print("\n--- Running Scenario P3: Agent Failure & Recovery ---")
         for w in [20, 50]:
             res = self.run_single_experiment("P3", workload=w, pool_size=4)
             all_results.append(res)
-            print(f"P3 | Workload: {w:3d} | Pool: 4 | Recovery Time: {res['failure_recovery_time_seconds']:6.4f}s | Success: {res['success_rate_percent']}%")
+            print(
+                f"P3 | Workload: {w:3d} | Pool: 4 | Recovery Time: {res['failure_recovery_time_seconds']:6.4f}s | Success: {res['success_rate_percent']}%"
+            )
 
-        # 4. Scenario P4: Unequal Service Demand (70% Loans) (Workloads 20, 50 with Pool 4)
-        print("\n--- Running Scenario P4: Unequal Service Demand (70% Loans) ---")
+        # 4. Scenario P4: Unequal Service Demand (70% applications) (Workloads 20, 50 with Pool 4)
+        print(
+            "\n--- Running Scenario P4: Unequal Service Demand (70% applications) ---"
+        )
         for w in [20, 50]:
             res = self.run_single_experiment("P4", workload=w, pool_size=4)
             all_results.append(res)
-            print(f"P4 | Workload: {w:3d} | Pool: 4 | Max Lat: {res['max_latency_seconds']:5.3f}s | Throughput: {res['throughput_rpm']:7.2f} req/min")
+            print(
+                f"P4 | Workload: {w:3d} | Pool: 4 | Max Lat: {res['max_latency_seconds']:5.3f}s | Throughput: {res['throughput_rpm']:7.2f} req/min"
+            )
 
         # 5. Scenario P5: Branch Federation (30% Cross-Branch) (Workloads 20, 50 with Pool 4)
         print("\n--- Running Scenario P5: Branch Federation ---")
         for w in [20, 50]:
             res = self.run_single_experiment("P5", workload=w, pool_size=4)
             all_results.append(res)
-            print(f"P5 | Workload: {w:3d} | Pool: 4 | Fed Latency: {res['federation_latency_ms']:5.2f}ms | Throughput: {res['throughput_rpm']:7.2f} req/min")
+            print(
+                f"P5 | Workload: {w:3d} | Pool: 4 | Fed Latency: {res['federation_latency_ms']:5.2f}ms | Throughput: {res['throughput_rpm']:7.2f} req/min"
+            )
 
         # Export findings
         self.export_results(all_results)
@@ -477,14 +541,24 @@ class PerformanceEvaluator:
             },
             "summary": {
                 "max_throughput_rpm": max(r["throughput_rpm"] for r in results),
-                "min_avg_latency_seconds": min(r["avg_latency_seconds"] for r in results),
+                "min_avg_latency_seconds": min(
+                    r["avg_latency_seconds"] for r in results
+                ),
                 "avg_failure_recovery_seconds": round(
-                    sum(r["failure_recovery_time_seconds"] for r in results if r["scenario_id"] == "P3")
+                    sum(
+                        r["failure_recovery_time_seconds"]
+                        for r in results
+                        if r["scenario_id"] == "P3"
+                    )
                     / max(sum(1 for r in results if r["scenario_id"] == "P3"), 1),
                     4,
                 ),
                 "avg_federation_latency_ms": round(
-                    sum(r["federation_latency_ms"] for r in results if r["scenario_id"] == "P5")
+                    sum(
+                        r["federation_latency_ms"]
+                        for r in results
+                        if r["scenario_id"] == "P5"
+                    )
                     / max(sum(1 for r in results if r["scenario_id"] == "P5"), 1),
                     2,
                 ),

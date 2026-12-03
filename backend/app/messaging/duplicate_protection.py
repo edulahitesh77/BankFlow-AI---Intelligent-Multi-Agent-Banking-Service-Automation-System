@@ -78,7 +78,7 @@ class DuplicateProtectionService:
                 consumer_name=consumer_name,
                 processing_status="PROCESSING",
                 retry_count=message.retry_count,
-                payload_snapshot=message.payload,
+                payload_snapshot={},
             )
             db.add(new_record)
             db.flush()
@@ -139,7 +139,7 @@ class DuplicateProtectionService:
                 processing_status="DEAD_LETTER" if is_dead_letter else "FAILED",
                 retry_count=1,
                 error_message=error_message,
-                payload_snapshot=payload,
+                payload_snapshot={},
             )
             db.add(record)
             db.flush()

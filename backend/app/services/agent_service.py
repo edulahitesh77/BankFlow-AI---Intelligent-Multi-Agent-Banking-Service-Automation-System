@@ -373,7 +373,7 @@ class AgentService:
                 sev = "info"
                 msg = f"{ev.agent_id}: {ev_type} on {ev.request_id}"
 
-            payload_data = ev.payload if isinstance(ev.payload, dict) else {}
+            payload_data = {}
             receiver = payload_data.get("receiver_agent_id") or payload_data.get("receiver")
 
             event_items.append({

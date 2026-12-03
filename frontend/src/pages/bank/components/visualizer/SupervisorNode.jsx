@@ -11,7 +11,7 @@ export const SupervisorNode = memo(({ data, selected }) => {
     monitored_count = 8,
     unresponsive_count = 0,
     recovery_count = 0,
-    health_status = 'HEALTHY',
+    health_status = 'UNKNOWN',
     last_heartbeat,
     onFocusAgent,
   } = data;
@@ -59,7 +59,7 @@ export const SupervisorNode = memo(({ data, selected }) => {
         <div className="flex items-center space-x-1">
           <div className="flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950/80 text-emerald-300 border border-emerald-700/60">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-            <span>ACTIVE</span>
+            <span>{status}</span>
           </div>
           {onFocusAgent && (
             <button
@@ -103,7 +103,7 @@ export const SupervisorNode = memo(({ data, selected }) => {
         <div className="flex items-center space-x-1.5">
           <Heart className="w-3 h-3 text-rose-400 animate-pulse" />
           <span>Periodic Heartbeats:</span>
-          <span className="text-emerald-400 font-mono font-medium">HEALTHY</span>
+          <span className="text-emerald-400 font-mono font-medium">{health_status}</span>
         </div>
         <span className="text-[9px] text-slate-400 font-mono">Failover: AUTO</span>
       </div>

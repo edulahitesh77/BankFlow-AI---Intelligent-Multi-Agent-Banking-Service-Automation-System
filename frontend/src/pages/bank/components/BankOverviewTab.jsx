@@ -260,7 +260,7 @@ export const BankOverviewTab = ({ data, onSelectTab, onSelectRequest }) => {
               <span>Recent Operational Audit Stream</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Immutable ledger of customer requests, employee decisions, and state transitions.
+              Audit records of customer requests, employee decisions, and state transitions.
             </p>
           </div>
           <button

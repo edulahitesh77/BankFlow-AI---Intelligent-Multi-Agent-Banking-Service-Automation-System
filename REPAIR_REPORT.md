@@ -1,3 +1,5 @@
+> Historical Phase 10 repair record. For Phase 11 commands and addresses, see [deployment](DEPLOYMENT.md).
+
 # BankFlow AI repair report — 20 November 2026
 
 ## Root causes confirmed

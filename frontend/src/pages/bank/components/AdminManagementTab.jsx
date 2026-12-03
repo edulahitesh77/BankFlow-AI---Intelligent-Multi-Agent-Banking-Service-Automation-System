@@ -88,7 +88,7 @@ export const AdminManagementTab = () => {
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              Role-Based Access Control, AES-256-GCM Key Architecture & Immutable Audit Trail Management
+              Role-Based Access Control, AES-256-GCM Key Architecture & Audit Trail Management
             </p>
           </div>
         </div>
@@ -123,16 +123,16 @@ export const AdminManagementTab = () => {
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           </div>
           <p className="text-base font-bold text-white">Argon2id</p>
-          <p className="text-[11px] text-slate-500">64MB memory cost, 3 iterations, 16-byte salt</p>
+          <p className="text-[11px] text-slate-500">{securityStatus?.argon2id_hashing ? 'Stored hash observed' : 'Not verified'}</p>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider">Payload Encryption</span>
+            <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider">Field Encryption</span>
             <Key className="w-4 h-4 text-purple-400" />
           </div>
           <p className="text-base font-bold text-purple-300">AES-256-GCM</p>
-          <p className="text-[11px] text-slate-500">256-bit key, 12-byte random nonces, auth tags</p>
+          <p className="text-[11px] text-slate-500">{securityStatus?.aes_256_gcm_encryption ? 'Verified function round trip' : 'Not verified'}</p>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-2">
@@ -140,8 +140,8 @@ export const AdminManagementTab = () => {
             <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider">Brute-Force Guard</span>
             <ShieldCheck className="w-4 h-4 text-blue-400" />
           </div>
-          <p className="text-base font-bold text-blue-400">Rate Limiter Active</p>
-          <p className="text-[11px] text-slate-500">5 max attempts / 5 min lockout per identity</p>
+          <p className="text-base font-bold text-blue-400">Login rate limiting</p>
+          <p className="text-[11px] text-slate-500">{securityStatus?.rate_limiter_active ? 'Configured per identity' : 'Not verified'}</p>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-2">
@@ -150,9 +150,9 @@ export const AdminManagementTab = () => {
             <Activity className="w-4 h-4 text-amber-400" />
           </div>
           <p className="text-base font-bold text-amber-400">
-            {securityStatus?.total_audit_events ?? 0} Events
+            {securityStatus?.total_audit_events ?? '—'} Events
           </p>
-          <p className="text-[11px] text-slate-500">Immutable trail, credentials sanitized</p>
+          <p className="text-[11px] text-slate-500">Check write privileges in Security Operations</p>
         </div>
       </div>
 

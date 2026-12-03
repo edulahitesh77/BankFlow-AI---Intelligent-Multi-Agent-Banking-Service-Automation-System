@@ -711,6 +711,12 @@ class BankService:
                 detail=f"Request '{request_id}' not found.",
             )
 
+        db.refresh(req,with_for_update=True)
+        if req.request_status != RequestStatus.HUMAN_REVIEW:
+            raise HTTPException(409, "Request is no longer awaiting review")
+        if review_data.decision == ReviewDecision.REVIEW_COMPLETED:
+            from app.auth.dependencies import require_supervisor
+            require_supervisor(current_employee.user)
         # 1. Create ReviewRecord
         review_record = ReviewRecord(
             request_id=req.id,
@@ -723,23 +729,28 @@ class BankService:
         # 2. State transition based on outcome
         if review_data.decision == ReviewDecision.REVIEW_COMPLETED:
             req.review_required = False
-            # If in HUMAN_REVIEW, move forward to VERIFIED (awaiting agent or next step)
+            # Approval re-enters assignment. Verification must run again.
             if req.request_status == RequestStatus.HUMAN_REVIEW:
-                req.request_status = RequestStatus.VERIFIED
-            action_desc = f"Human review completed by {current_employee.employee_code}: {review_data.internal_note}"
+                req.approved_version = req.assignment_version
+                if req.execution_mode=="SIM":
+                    req.request_status = RequestStatus.CLASSIFIED
+                else:
+                    from app.live.protocol import emit, REVIEW
+                    req.execution_mode="LIVE"
+                    req.request_status = RequestStatus.CLASSIFIED
+                    emit(db,req,"REVIEW_APPROVED",REVIEW,"HUMAN_AUTHORIZED")
 
         elif review_data.decision == ReviewDecision.ADDITIONAL_INFORMATION_REQUIRED:
             req.request_status = RequestStatus.NEEDS_CORRECTION
-            req.review_required = False
+            req.review_required = True
             req.reason_code = review_data.reason_code or "ADDITIONAL_INFO_REQUIRED"
-            action_desc = f"Review resulted in correction request by {current_employee.employee_code}: {review_data.internal_note}"
 
             # Create notification for customer
             notif = Notification(
                 customer_id=req.customer_id,
                 request_id=req.id,
                 notification_title=f"Review Update: Additional Information Needed for {req.request_id}",
-                notification_message=review_data.internal_note,
+                notification_message="Please review your form and submit corrected information.",
             )
             db.add(notif)
 
@@ -747,20 +758,18 @@ class BankService:
             req.request_status = RequestStatus.REJECTED_INPUT
             req.review_required = False
             req.reason_code = review_data.reason_code or "HUMAN_REVIEW_REJECTED"
-            action_desc = f"Request rejected during human review by {current_employee.employee_code}: {review_data.internal_note}"
 
             notif = Notification(
                 customer_id=req.customer_id,
                 request_id=req.id,
                 notification_title=f"Request Not Approved: {req.request_id}",
-                notification_message=f"Following internal review, your request could not be processed: {review_data.internal_note}",
+                notification_message="Staff reviewed and declined this synthetic request.",
             )
             db.add(notif)
 
         elif review_data.decision == ReviewDecision.ESCALATED:
             req.review_required = True
             req.priority = "HIGH"
-            action_desc = f"Request escalated to supervisor by {current_employee.employee_code}: {review_data.internal_note}"
 
         # 3. Write Audit Log
         audit = AuditLog(
@@ -768,7 +777,7 @@ class BankService:
             action="HUMAN_REVIEW_DECISION",
             entity_type="REQUEST",
             entity_id=req.request_id,
-            description=action_desc,
+            description=f"Staff review decision {review_data.decision.value}",
         )
         db.add(audit)
         db.commit()
@@ -800,6 +809,13 @@ class BankService:
                 detail=f"Request '{request_id}' not found.",
             )
 
+        db.refresh(req,with_for_update=True)
+        if req.request_status in (RequestStatus.COMPLETED,RequestStatus.REJECTED_INPUT):
+            raise HTTPException(409,"Request is closed")
+        if req.execution_mode=="LIVE":
+            from app.live.pipeline import release
+            release(db,req)
+            req.approved_version=None
         # 1. Create CorrectionRecord
         correction = CorrectionRecord(
             request_id=req.id,
@@ -809,7 +825,8 @@ class BankService:
         )
         db.add(correction)
 
-        # 2. Update Request Status
+        # Keep the original referral even when information changes.
+        req.review_required = req.review_required or req.request_status == RequestStatus.HUMAN_REVIEW or bool(req.review_records)
         req.request_status = RequestStatus.NEEDS_CORRECTION
         req.reason_code = correction_data.correction_reason.strip()
 
@@ -830,7 +847,7 @@ class BankService:
             entity_id=req.request_id,
             description=(
                 f"Correction requested by {current_employee.full_name} ({current_employee.employee_code}): "
-                f"{correction_data.correction_reason}. Instruction: {correction_data.customer_instruction}"
+                "Additional information required"
             ),
         )
         db.add(audit)

@@ -44,19 +44,19 @@ namespace BankFlowAI.UI
                 recoveredRequestsText.text = metrics.recovered_requests.ToString();
 
             if (avgWaitingTimeText != null)
-                avgWaitingTimeText.text = $"{metrics.avg_waiting_time_ticks:F2} ticks";
+                avgWaitingTimeText.text = metrics.avg_waiting_time_ticks < 0 ? "Not measured" : $"{metrics.avg_waiting_time_ticks:F2} ticks";
 
             if (avgCompletionTimeText != null)
-                avgCompletionTimeText.text = $"{metrics.avg_completion_time_ticks:F2} ticks";
+                avgCompletionTimeText.text = metrics.avg_completion_time_ticks < 0 ? "Not measured" : $"{metrics.avg_completion_time_ticks:F2} ticks";
 
             if (throughputText != null)
-                throughputText.text = $"{metrics.throughput_per_minute:F1} req/min";
+                throughputText.text = metrics.throughput_per_minute < 0 ? "Not measured" : $"{metrics.throughput_per_minute:F1} req/min";
 
             if (agentUtilizationText != null)
                 agentUtilizationText.text = $"{metrics.request_agent_utilization * 100f:F1}%";
 
             if (messageIntegrityText != null)
-                messageIntegrityText.text = $"{metrics.message_integrity_rate:F1}%";
+                messageIntegrityText.text = metrics.message_integrity_rate < 0 ? "Not measured" : $"{metrics.message_integrity_rate:F1}%";
         }
     }
 }

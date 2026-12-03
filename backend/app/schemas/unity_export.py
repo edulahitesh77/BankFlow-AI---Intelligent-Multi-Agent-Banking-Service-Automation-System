@@ -41,6 +41,10 @@ class AgentExportItem(BaseModel):
 
 class SimulationEventExportItem(BaseModel):
     """Chronological event exchanged between agents or lifecycle transition."""
+    encrypted: bool = False
+    delivery_status: Optional[str] = None
+    correlation_id: Optional[str] = None
+    branch: Optional[str] = None
     event_id: str
     tick: int = 0
     timestamp: str
@@ -92,6 +96,9 @@ class BranchExportItem(BaseModel):
 
 class FederationEventExportItem(BaseModel):
     """Cross-branch federation event for Unity inter-branch trajectory replay (Phase 10)."""
+    tick: int = -1
+    confirmed: Optional[bool] = None
+    reached_destination: bool = False
     federation_event_id: str
     source_branch_id: str
     destination_branch_id: str

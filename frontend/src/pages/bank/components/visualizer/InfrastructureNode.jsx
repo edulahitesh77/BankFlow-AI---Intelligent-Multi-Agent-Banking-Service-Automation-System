@@ -6,10 +6,10 @@ export const InfrastructureNode = memo(({ data, selected }) => {
   const {
     type = 'RABBITMQ', // 'RABBITMQ' | 'POSTGRESQL'
     title = 'Message Broker',
-    subtitle = 'amqp://rabbitmq:5672',
+    subtitle = 'Schematic',
     metric_label = 'Active Queues',
-    metric_value = '6 Queues',
-    status = 'CONNECTED',
+    metric_value = 'See live lab',
+    status = 'SCHEMATIC',
   } = data;
 
   const isRabbit = type === 'RABBITMQ';

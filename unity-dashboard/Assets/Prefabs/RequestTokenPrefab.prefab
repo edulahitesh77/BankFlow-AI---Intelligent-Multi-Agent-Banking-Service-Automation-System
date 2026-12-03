@@ -76,6 +76,6 @@ MonoBehaviour:
   m_GameObject: {fileID: 100000}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 00000000000000000000000000000020, type: 3}
+  m_Script: {fileID: 11500000, guid: 47e9a13fc6f94d928c3ab224a1da146c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 

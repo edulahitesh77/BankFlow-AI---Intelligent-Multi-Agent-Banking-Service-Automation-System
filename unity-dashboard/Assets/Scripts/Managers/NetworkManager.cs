@@ -11,8 +11,10 @@ namespace BankFlowAI.Managers
         public static NetworkManager Instance { get; private set; }
 
         [Header("FastAPI Connection")]
-        public string baseUrl = "http://127.0.0.1:8000";
-        public string authToken = "";
+        public string baseUrl = "https://localhost:3001";
+        public string pool = "BLR001";
+        public string runId = "";
+        [System.NonSerialized] public string authToken = "";
         public float pollingInterval = 1.0f;
 
         [Header("Status")]
@@ -79,13 +81,19 @@ namespace BankFlowAI.Managers
 
         private IEnumerator PollLiveEndpoint()
         {
-            string url = $"{baseUrl.TrimEnd('/')}/api/bank/simulation/snapshot";
+            isConnected = false;
+            if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out Uri endpoint)
+                || endpoint.Scheme != "https" || !endpoint.IsLoopback) yield break;
+            authToken = System.Environment.GetEnvironmentVariable("BANKFLOW_UNITY_TOKEN") ?? authToken;
+            string url = $"{baseUrl.TrimEnd('/')}/api/bank/visualizer/live/{pool}/manifest";
+            if (!string.IsNullOrEmpty(runId)) url += "?run=" + UnityWebRequest.EscapeURL(runId);
 
             while (true)
             {
                 using (UnityWebRequest req = UnityWebRequest.Get(url))
                 {
-                    req.timeout = 3;
+                    req.redirectLimit = 0;
+                    req.timeout = 6;
                     if (!string.IsNullOrEmpty(authToken))
                     {
                         req.SetRequestHeader("Authorization", $"Bearer {authToken}");
@@ -104,7 +112,10 @@ namespace BankFlowAI.Managers
 
                         try
                         {
-                            SimulationSnapshot snapshot = JsonUtility.FromJson<SimulationSnapshot>(req.downloadHandler.text);
+                            SimulationManifest manifest = JsonUtility.FromJson<SimulationManifest>(req.downloadHandler.text);
+                            if (!manifest.IsValid(out string error)) throw new System.Exception(error);
+                            SimulationManager.Instance.ApplyLive(manifest);
+                            SimulationSnapshot snapshot = manifest.snapshots[manifest.snapshots.Count-1];
                             if (snapshot != null)
                             {
                                 OnLiveSnapshotReceived?.Invoke(snapshot);
@@ -112,7 +123,9 @@ namespace BankFlowAI.Managers
                         }
                         catch (Exception ex)
                         {
-                            Debug.LogWarning($"[NetworkManager] Snapshot parsing error: {ex.Message}");
+                            isConnected = false;
+                            OnConnectionStatusChanged?.Invoke(false, "Invalid snapshot");
+                            Debug.LogWarning($"[NetworkManager] Snapshot parsing error: {ex.GetType().Name}");
                         }
                     }
                     else

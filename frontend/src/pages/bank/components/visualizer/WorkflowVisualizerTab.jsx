@@ -43,6 +43,7 @@ import {
   Grid,
 } from 'lucide-react';
 
+import { Classroom } from './Classroom';
 import { AgentNode } from './AgentNode';
 import { SupervisorNode } from './SupervisorNode';
 import { InfrastructureNode } from './InfrastructureNode';
@@ -79,9 +80,9 @@ const edgeTypes = {
 
 export const WorkflowVisualizerTab = () => {
   // Visualizer View Mode: 'agents' | 'federation' | 'security' | 'recovery'
-  const [activeVisualizerView, setActiveVisualizerView] = useState('agents');
+  const [activeVisualizerView, setActiveVisualizerView] = useState('demo');
 
-  // Multi-Agent Swarm Sub-View: 'graph' (Canvas) | 'deck' (Neat Agent Work Deck Grid)
+  // Mesa & replay Sub-View: 'graph' (Canvas) | 'deck' (Neat Agent Work Deck Grid)
   const [swarmSubView, setSwarmSubView] = useState('graph');
 
   // Fullscreen Canvas / Visualizer Mode
@@ -229,11 +230,11 @@ export const WorkflowVisualizerTab = () => {
       }
 
       try {
-        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsEvidence = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const host = window.location.port === '5173' ? `${window.location.hostname}:8000` : window.location.host;
-        const wsUrl = `${wsProtocol}//${host}/ws/agents/monitoring?token=${encodeURIComponent(token)}`;
+        const wsUrl = `${wsEvidence}//${host}/ws/agents/monitoring`;
 
-        const ws = new WebSocket(wsUrl);
+        const ws = new WebSocket(wsUrl, ["bankflow",token]);
         wsRef.current = ws;
 
         ws.onopen = () => {
@@ -377,72 +378,8 @@ export const WorkflowVisualizerTab = () => {
       sourceAgents = monitoringData?.agents || [];
     } else if (mode === 'REPLAY' && replayManifest?.snapshots) {
       const currentSnapshot = replayManifest.snapshots[replayTick] || {};
-      const activeReqs = currentSnapshot.active_requests || [];
-      // Reconstruct simulated agents from snapshot
-      sourceAgents = [
-        {
-          id: 1,
-          agent_code: 'AGT-CUST-SIM-01',
-          agent_name: 'Customer Agent',
-          agent_type: 'CUSTOMER',
-          status: 'BUSY',
-          current_request_id: activeReqs[0]?.request_id || null,
-          completed_tasks: replayTick * 2,
-        },
-        {
-          id: 2,
-          agent_code: 'AGT-INTAKE-01',
-          agent_name: 'Intake Agent',
-          agent_type: 'INTAKE',
-          status: 'PROCESSING',
-          current_request_id: activeReqs[1]?.request_id || null,
-          completed_tasks: replayTick * 2,
-        },
-        {
-          id: 3,
-          agent_code: 'RequestAgent_0',
-          agent_name: 'Request Worker 0',
-          agent_type: 'REQUEST',
-          status: 'PROCESSING',
-          current_request_id: activeReqs[2]?.request_id || null,
-          completed_tasks: replayTick,
-        },
-        {
-          id: 4,
-          agent_code: 'RequestAgent_1',
-          agent_name: 'Request Worker 1',
-          agent_type: 'REQUEST',
-          status: 'IDLE',
-          current_request_id: null,
-          completed_tasks: replayTick,
-        },
-        {
-          id: 5,
-          agent_code: 'AGT-VERIF-01',
-          agent_name: 'Verification Agent',
-          agent_type: 'VERIFICATION',
-          status: 'VERIFYING',
-          current_request_id: activeReqs[3]?.request_id || null,
-          completed_tasks: replayTick,
-        },
-        {
-          id: 6,
-          agent_code: 'ServiceAgent_CHEQUE_BOOK',
-          agent_name: 'Service Worker',
-          agent_type: 'SERVICE',
-          status: 'PROCESSING',
-          current_request_id: activeReqs[4]?.request_id || null,
-          completed_tasks: replayTick,
-        },
-        {
-          id: 7,
-          agent_code: 'AGT-SUPERVISOR-01',
-          agent_name: 'Supervisor Agent',
-          agent_type: 'SUPERVISOR',
-          status: 'IDLE',
-          completed_tasks: 0,
-        },
-      ];
+      sourceAgents=(currentSnapshot.agents || []).map(a=>({...a, status:a.health_status,
+        completed_tasks:a.completed_count, agent_name:a.agent_code}));
       if (replayManifest.events && replayManifest.events[replayTick]) {
         activeEvent = replayManifest.events[replayTick];
       }
@@ -453,48 +390,41 @@ export const WorkflowVisualizerTab = () => {
       agent_code: 'AGT-CUST-SIM-01',
       agent_name: 'Customer Agent',
       agent_type: 'CUSTOMER',
-      status: 'IDLE',
+      status: 'UNKNOWN',
     };
 
     const intakeAgent = sourceAgents.find((a) => a.agent_type === 'INTAKE') || {
       agent_code: 'AGT-INTAKE-01',
       agent_name: 'Intake & Classification Agent',
       agent_type: 'INTAKE',
-      status: 'IDLE',
+      status: 'UNKNOWN',
     };
 
     const verificationAgent = sourceAgents.find((a) => a.agent_type === 'VERIFICATION') || {
       agent_code: 'AGT-VERIF-01',
       agent_name: 'Verification Agent',
       agent_type: 'VERIFICATION',
-      status: 'IDLE',
+      status: 'UNKNOWN',
     };
 
     const supervisorAgent = sourceAgents.find((a) => a.agent_type === 'SUPERVISOR') || {
       agent_code: 'AGT-SUPERVISOR-01',
       agent_name: 'Supervisor Agent',
       agent_type: 'SUPERVISOR',
-      status: 'IDLE',
+      status: 'UNKNOWN',
     };
 
     // Dynamic Request Agents pool
     const requestAgents = sourceAgents.filter((a) => a.agent_type === 'REQUEST');
-    const displayRequestAgents =
-      requestAgents.length > 0
-        ? requestAgents
-        : [
-            { agent_code: 'RequestAgent_0', agent_name: 'Request Worker 0', agent_type: 'REQUEST', status: 'IDLE' },
-            { agent_code: 'RequestAgent_1', agent_name: 'Request Worker 1', agent_type: 'REQUEST', status: 'IDLE' },
-            { agent_code: 'RequestAgent_2', agent_name: 'Request Worker 2', agent_type: 'REQUEST', status: 'IDLE' },
-          ];
+    const displayRequestAgents = requestAgents;
 
     // Service agents pool
     const serviceAgents = sourceAgents.filter((a) => a.agent_type === 'SERVICE');
-    const serviceLead = serviceAgents[0] || {
+    const serviceLead = serviceAgents.find(a => a.agent_code===activeEvent?.agent_id) || serviceAgents[0] || {
       agent_code: 'ServiceAgent_POOL',
       agent_name: 'Service Worker Pool',
       agent_type: 'SERVICE',
-      status: 'IDLE',
+      status: 'UNKNOWN',
       completed_tasks: 0,
     };
 
@@ -543,11 +473,11 @@ export const WorkflowVisualizerTab = () => {
         position: { x: 690, y: 300 },
         data: {
           type: 'RABBITMQ',
-          title: 'RabbitMQ Message Broker',
-          subtitle: 'amqp://127.0.0.1:5672',
-          metric_label: 'Topics / Queues',
-          metric_value: '6 Active Queues',
-          status: 'CONNECTED',
+          title: 'Workload scheduler',
+          subtitle: 'Assignment by role',
+          metric_label: 'Broker activity',
+          metric_value: 'See live lab',
+          status: 'SCHEMATIC',
         },
       },
 
@@ -648,7 +578,7 @@ export const WorkflowVisualizerTab = () => {
         type: 'animatedPacket',
         data: {
           label: 'exchange.classified',
-          routing_key: 'bankflow.direct.intake',
+          routing_key: 'Intake classification',
           active_event: isIntakeToRabbit ? evType : null,
           request_id: isIntakeToRabbit ? evReqId : null,
           is_active: isIntakeToRabbit,
@@ -657,7 +587,7 @@ export const WorkflowVisualizerTab = () => {
 
       // RabbitMQ -> Dynamic Request Agents
       ...displayRequestAgents.map((rag, idx) => {
-        const isThisReqActive = isRabbitToReq && (evAgent === rag.agent_code || idx === 0);
+        const isThisReqActive = isRabbitToReq && (evAgent === rag.agent_code);
         return {
           id: `edge-rabbit-req-${idx}`,
           source: 'rabbitmq-node',
@@ -665,7 +595,7 @@ export const WorkflowVisualizerTab = () => {
           type: 'animatedPacket',
           data: {
             label: `pool.worker.${idx}`,
-            routing_key: `bankflow.queue.${rag.agent_code}`,
+            routing_key: `${rag.agent_code}`,
             active_event: isThisReqActive ? evType : null,
             request_id: isThisReqActive ? evReqId : null,
             is_active: isThisReqActive,
@@ -675,7 +605,7 @@ export const WorkflowVisualizerTab = () => {
 
       // Dynamic Request Agents -> Verification
       ...displayRequestAgents.map((rag, idx) => {
-        const isThisVerifActive = isReqToVerif && (evAgent === rag.agent_code || idx === 0);
+        const isThisVerifActive = isReqToVerif && (evAgent === rag.agent_code);
         return {
           id: `edge-req-verif-${idx}`,
           source: `req-agent-node-${idx}`,
@@ -683,7 +613,7 @@ export const WorkflowVisualizerTab = () => {
           type: 'animatedPacket',
           data: {
             label: 'request.verify',
-            routing_key: 'bankflow.direct.verification',
+            routing_key: 'Verification',
             active_event: isThisVerifActive ? evType : null,
             request_id: isThisVerifActive ? evReqId : null,
             is_active: isThisVerifActive,
@@ -699,7 +629,7 @@ export const WorkflowVisualizerTab = () => {
         type: 'animatedPacket',
         data: {
           label: 'service.execute',
-          routing_key: 'bankflow.direct.service',
+          routing_key: 'Service',
           active_event: isVerifToService ? evType : null,
           request_id: isVerifToService ? evReqId : null,
           is_active: isVerifToService,
@@ -714,7 +644,7 @@ export const WorkflowVisualizerTab = () => {
         type: 'animatedPacket',
         data: {
           label: 'sql.commit',
-          routing_key: 'authoritative.settlement',
+          routing_key: 'Record outcome',
           active_event: isServiceToDb ? evType : null,
           request_id: isServiceToDb ? evReqId : null,
           is_active: isServiceToDb,
@@ -848,7 +778,19 @@ export const WorkflowVisualizerTab = () => {
     >
       {/* Top Level Visualizer View Selector */}
       <div className="bg-[#091124] border border-slate-800 rounded-2xl p-2.5 shadow-xl flex items-center justify-between gap-3">
-        <div className="flex items-center space-x-1.5 overflow-x-auto w-full sm:w-auto">
+        <div className="flex items-center gap-1 flex-wrap min-w-0">
+          <button
+            onClick={() => setActiveVisualizerView('demo')}
+            className={`inline-flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+              activeVisualizerView === 'demo'
+                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/30 font-extrabold'
+                : 'text-slate-400 hover:text-white hover:bg-slate-900/60'
+            }`}
+          >
+            <Play className="w-4 h-4" />
+            <span>Demo Mode</span>
+          </button>
+
           <button
             onClick={() => setActiveVisualizerView('agents')}
             className={`inline-flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
@@ -858,7 +800,7 @@ export const WorkflowVisualizerTab = () => {
             }`}
           >
             <Cpu className="w-4 h-4" />
-            <span>Multi-Agent Swarm</span>
+            <span>Mesa & replay</span>
           </button>
 
           <button
@@ -870,7 +812,7 @@ export const WorkflowVisualizerTab = () => {
             }`}
           >
             <Network className="w-4 h-4" />
-            <span>Federation Network (BLR / CHE / HYD)</span>
+            <span>Federation</span>
           </button>
 
           <button
@@ -882,7 +824,7 @@ export const WorkflowVisualizerTab = () => {
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Security Operations & Threat Defense</span>
+            <span>Security Operations</span>
           </button>
 
           <button
@@ -894,7 +836,7 @@ export const WorkflowVisualizerTab = () => {
             }`}
           >
             <ShieldAlert className="w-4 h-4" />
-            <span>Failure & Recovery Sequence</span>
+            <span>Recovery</span>
           </button>
         </div>
 
@@ -926,12 +868,14 @@ export const WorkflowVisualizerTab = () => {
 
       {/* Subview Container (scrollable when not in agent canvas fullscreen) */}
       <div className={isFullscreen && activeVisualizerView === 'agents' && swarmSubView === 'graph' ? 'flex-1 flex flex-col min-h-0' : 'space-y-6 overflow-y-auto'}>
+        {activeVisualizerView === 'demo' && <Classroom />}
         {activeVisualizerView === 'federation' && <FederationNetworkView />}
         {activeVisualizerView === 'security' && <SecurityOperationsView />}
         {activeVisualizerView === 'recovery' && <FailureRecoveryView />}
 
         {activeVisualizerView === 'agents' && (
           <>
+            <p className="text-sm text-slate-300">Mesa ticks and schematic replay · layout illustrates roles. Open Demo Mode for live broker deliveries, queue measurements and signatures.</p>
             {/* Top Action Bar & Mode Switcher */}
             <div className="bg-[#091124] border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-wrap items-center justify-between gap-4">
               {/* Title & Live Status */}
@@ -980,7 +924,7 @@ export const WorkflowVisualizerTab = () => {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    Live Telemetry
+                    Database schematic
                   </button>
                   <button
                     onClick={() => {
@@ -992,7 +936,7 @@ export const WorkflowVisualizerTab = () => {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    Recorded Replay
+                    Recorded snapshot
                   </button>
                 </div>
 
@@ -1435,9 +1379,9 @@ export const WorkflowVisualizerTab = () => {
                             </div>
                           ) : (
                             <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 text-center text-slate-400 text-[11px] italic">
-                              Standby • Listening on{' '}
+                              No task observed for{' '}
                               <span className="font-mono text-slate-300 font-semibold">
-                                bankflow.queue.{focusedAgent.agent_code}
+                                {focusedAgent.agent_code}
                               </span>
                             </div>
                           )}
@@ -1459,7 +1403,7 @@ export const WorkflowVisualizerTab = () => {
                             <div className="p-2 rounded-lg bg-slate-900/80 border border-slate-800">
                               <span className="text-[9px] uppercase text-slate-400 block font-semibold">Health</span>
                               <span className="font-mono font-bold text-emerald-400 text-xs mt-0.5 block">
-                                {focusedAgent.health_status || 'HEALTHY'}
+                                {focusedAgent.health_status || 'UNKNOWN'}
                               </span>
                             </div>
                           </div>

@@ -32,7 +32,9 @@ logger = logging.getLogger("bankflow_ai.services.request")
 
 def derive_current_stage(req_status: Union[RequestStatus, str]) -> str:
     """Map internal database request status to a human-readable visual workflow stage."""
-    status_val = req_status.value if isinstance(req_status, RequestStatus) else req_status
+    status_val = (
+        req_status.value if isinstance(req_status, RequestStatus) else req_status
+    )
 
     stage_map = {
         RequestStatus.NEW.value: "1. Request Submitted (Awaiting Intake)",
@@ -59,13 +61,18 @@ class RequestService:
         Format: BFA-REQ-YYYY-NNNNN
         """
         year = datetime.now(timezone.utc).year
+        from sqlalchemy import text
+
+        db.execute(text("SELECT pg_advisory_xact_lock(31012)"))
         # Count existing requests to get sequence base
         total_count = db.query(func.count(Request.id)).scalar() or 0
         seq = total_count + 1
 
         for attempt in range(50):
             candidate = f"BFA-REQ-{year}-{seq + attempt:05d}"
-            exists = db.query(Request.id).filter(Request.request_id == candidate).first()
+            exists = (
+                db.query(Request.id).filter(Request.request_id == candidate).first()
+            )
             if not exists:
                 return candidate
 
@@ -94,7 +101,10 @@ class RequestService:
             try:
                 validated = ChequeBookPayload(**payload)
             except Exception as e:
-                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Invalid fields for this service",
+                )
             validated_account_id = validated.account_id
 
         elif service_type == ServiceType.DEBIT_CARD_REPLACEMENT:
@@ -103,7 +113,10 @@ class RequestService:
             try:
                 validated = DebitCardReplacementPayload(**payload)
             except Exception as e:
-                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Invalid fields for this service",
+                )
             validated_account_id = validated.account_id
 
         elif service_type == ServiceType.ADDRESS_UPDATE:
@@ -112,14 +125,20 @@ class RequestService:
             try:
                 validated = AddressUpdatePayload(**payload)
             except Exception as e:
-                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Invalid fields for this service",
+                )
             validated_account_id = validated.account_id
 
         elif service_type == ServiceType.ACCOUNT_APPLICATION:
             try:
                 validated = AccountApplicationPayload(**payload)
             except Exception as e:
-                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Invalid fields for this service",
+                )
             validated_account_id = None
 
         else:
@@ -132,7 +151,10 @@ class RequestService:
         if validated_account_id:
             acc = (
                 db.query(Account)
-                .filter(Account.id == validated_account_id, Account.customer_id == customer_id)
+                .filter(
+                    Account.id == validated_account_id,
+                    Account.customer_id == customer_id,
+                )
                 .first()
             )
             if not acc:
@@ -141,7 +163,7 @@ class RequestService:
                     detail="The selected bank account does not belong to your customer profile.",
                 )
 
-        return payload, validated_account_id
+        return validated.model_dump(exclude_none=True), validated_account_id
 
     @classmethod
     def submit_service_request(
@@ -171,6 +193,7 @@ class RequestService:
         encrypted_payload = encrypt_payload_fields(validated_payload)
 
         req = Request(
+            execution_mode="LIVE",
             request_id=request_id,
             customer_id=customer.id,
             account_id=account_id,
@@ -203,28 +226,27 @@ class RequestService:
 
         # Emit REQUEST_CREATED to RabbitMQ broker
         try:
-            from app.messaging.message_schema import StandardBankingMessage, BankingEventType
+            from app.messaging.message_schema import (
+                StandardBankingMessage,
+                BankingEventType,
+            )
             from app.messaging.publisher import MessagePublisher
+
             msg = StandardBankingMessage(
                 request_id=request_id,
                 request_version=0,
                 sender_agent_id="CustomerPortal",
                 receiver_agent_id="AGT-INTAKE-01",
                 event_type=BankingEventType.REQUEST_CREATED,
-                payload={
-                    "service_type": data.service_type.value,
-                    "customer_id": customer.id,
-                    "account_id": account_id,
-                    "priority": data.priority.upper(),
-                },
+                payload={"service_type": data.service_type.value},
             )
             MessagePublisher.publish_event(db, msg, new_state="NEW")
         except Exception:
             db.rollback()
-            logger.exception("Failed to queue request; transaction rolled back")
+            logger.error("Failed to queue request; transaction rolled back")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Request was not submitted because the processing broker is unavailable. Please retry.",
+                detail="Request was not submitted because the secure outbox could not be written. Please retry.",
             )
 
         db.commit()
@@ -265,12 +287,18 @@ class RequestService:
             elif filter_val == "COMPLETED":
                 query = query.filter(Request.request_status == RequestStatus.COMPLETED)
             elif filter_val == "NEEDS_CORRECTION":
-                query = query.filter(Request.request_status == RequestStatus.NEEDS_CORRECTION)
+                query = query.filter(
+                    Request.request_status == RequestStatus.NEEDS_CORRECTION
+                )
             elif filter_val == "HUMAN_REVIEW":
-                query = query.filter(Request.request_status == RequestStatus.HUMAN_REVIEW)
+                query = query.filter(
+                    Request.request_status == RequestStatus.HUMAN_REVIEW
+                )
             elif filter_val == "REJECTED":
                 query = query.filter(
-                    Request.request_status.in_([RequestStatus.REJECTED_INPUT, RequestStatus.FAILED])
+                    Request.request_status.in_(
+                        [RequestStatus.REJECTED_INPUT, RequestStatus.FAILED]
+                    )
                 )
             else:
                 query = query.filter(Request.request_status == filter_val)
@@ -289,10 +317,7 @@ class RequestService:
         offset = (page - 1) * limit
 
         records = (
-            query.order_by(desc(Request.created_at))
-            .offset(offset)
-            .limit(limit)
-            .all()
+            query.order_by(desc(Request.created_at)).offset(offset).limit(limit).all()
         )
 
         items = [cls.format_request_response(r) for r in records]
@@ -319,7 +344,9 @@ class RequestService:
         """
         req = (
             db.query(Request)
-            .filter(Request.request_id == request_id, Request.customer_id == customer_id)
+            .filter(
+                Request.request_id == request_id, Request.customer_id == customer_id
+            )
             .first()
         )
         if not req:
@@ -358,7 +385,9 @@ class RequestService:
         """
         req = (
             db.query(Request)
-            .filter(Request.request_id == request_id, Request.customer_id == customer_id)
+            .filter(
+                Request.request_id == request_id, Request.customer_id == customer_id
+            )
             .first()
         )
         if not req:
@@ -367,6 +396,7 @@ class RequestService:
                 detail=f"Request '{request_id}' not found.",
             )
 
+        db.refresh(req, with_for_update=True)
         if req.request_status != RequestStatus.NEEDS_CORRECTION:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -391,9 +421,17 @@ class RequestService:
         # Encrypt sensitive fields before persistence
         req.payload = encrypt_payload_fields(current_payload)
         req.account_id = account_id
+        if req.execution_mode == "LEGACY":
+            req.execution_mode = "LIVE"
+        req.approved_version = None
         req.assignment_version += 1
         req.request_status = RequestStatus.NEW
         req.completeness_status = "CORRECTED_PENDING_REVIEW"
+        req.review_required = (
+            req.review_required
+            or bool(req.review_records)
+            or req.priority in ("CRITICAL", "URGENT")
+        )
         req.reason_code = None
 
         AuditService.record_event(
@@ -411,8 +449,12 @@ class RequestService:
 
         # Emit correction resubmission event to RabbitMQ broker
         try:
-            from app.messaging.message_schema import StandardBankingMessage, BankingEventType
+            from app.messaging.message_schema import (
+                StandardBankingMessage,
+                BankingEventType,
+            )
             from app.messaging.publisher import MessagePublisher
+
             msg = StandardBankingMessage(
                 request_id=request_id,
                 request_version=req.assignment_version,
@@ -421,19 +463,20 @@ class RequestService:
                 event_type=BankingEventType.REQUEST_CREATED,
                 reason_code="CUSTOMER_CORRECTION_RESUBMISSION",
                 payload={
-                    "service_type": req.service_type.value if hasattr(req.service_type, "value") else str(req.service_type),
-                    "customer_id": customer_id,
-                    "account_id": account_id,
-                    "assignment_version": req.assignment_version,
+                    "service_type": req.service_type.value
+                    if hasattr(req.service_type, "value")
+                    else str(req.service_type)
                 },
             )
-            MessagePublisher.publish_event(db, msg, previous_state="NEEDS_CORRECTION", new_state="NEW")
+            MessagePublisher.publish_event(
+                db, msg, previous_state="NEEDS_CORRECTION", new_state="NEW"
+            )
         except Exception:
             db.rollback()
-            logger.exception("Failed to queue corrected request; transaction rolled back")
+            logger.error("Failed to queue corrected request; transaction rolled back")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Correction was not submitted because the processing broker is unavailable. Please retry.",
+                detail="Correction was not submitted because the secure outbox could not be written. Please retry.",
             )
 
         db.commit()
@@ -445,7 +488,10 @@ class RequestService:
     def format_request_response(req: Request) -> ServiceRequestResponse:
         """Helper serializing Request model to ServiceRequestResponse."""
         status_msg = None
-        if getattr(req, "retry_count", 0) > 0 and req.request_status not in (RequestStatus.COMPLETED, RequestStatus.REJECTED_INPUT):
+        if getattr(req, "retry_count", 0) > 0 and req.request_status not in (
+            RequestStatus.COMPLETED,
+            RequestStatus.REJECTED_INPUT,
+        ):
             status_msg = "Your request is taking longer than expected. Our team is monitoring it."
 
         return ServiceRequestResponse(
@@ -453,8 +499,12 @@ class RequestService:
             request_id=req.request_id,
             customer_id=req.customer_id,
             account_id=req.account_id,
-            service_type=req.service_type.value if hasattr(req.service_type, 'value') else str(req.service_type),
-            request_status=req.request_status.value if hasattr(req.request_status, 'value') else str(req.request_status),
+            service_type=req.service_type.value
+            if hasattr(req.service_type, "value")
+            else str(req.service_type),
+            request_status=req.request_status.value
+            if hasattr(req.request_status, "value")
+            else str(req.request_status),
             priority=req.priority,
             assigned_agent_id=req.assigned_agent_id,
             assignment_version=req.assignment_version,

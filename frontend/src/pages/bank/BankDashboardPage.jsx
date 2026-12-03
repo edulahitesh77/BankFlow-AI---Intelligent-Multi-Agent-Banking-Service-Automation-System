@@ -408,6 +408,7 @@ export const BankDashboardPage = () => {
 
       {reviewModalRequest && (
         <ReviewActionModal
+          canApprove={['SUPERVISOR', 'ADMINISTRATOR'].includes(effectiveRole)}
           request={reviewModalRequest}
           onClose={() => setReviewModalRequest(null)}
           onSubmit={handleReviewSubmit}

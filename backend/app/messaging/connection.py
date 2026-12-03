@@ -6,6 +6,7 @@ Supports both synchronous (pika) and asynchronous (aio-pika) operations without 
 
 import logging
 import threading
+import ssl
 from typing import Optional, Dict, Any
 import pika
 from pika.adapters.blocking_connection import BlockingChannel
@@ -21,6 +22,7 @@ class RabbitMQConnectionManager:
     Singleton connection manager handling resilient RabbitMQ connections.
     Avoids opening new TCP connections per message and reuses authenticated channels.
     """
+
     _instance: Optional["RabbitMQConnectionManager"] = None
     _lock = threading.Lock()
 
@@ -39,12 +41,22 @@ class RabbitMQConnectionManager:
         """Retrieves or establishes a resilient synchronous pika BlockingConnection."""
         with self._conn_lock:
             if self._sync_connection is None or self._sync_connection.is_closed:
-                logger.info("Establishing synchronous RabbitMQ connection to %s:%s", settings.RABBITMQ_HOST, settings.RABBITMQ_PORT)
+                logger.info(
+                    "Establishing synchronous RabbitMQ connection to %s:%s",
+                    settings.RABBITMQ_HOST,
+                    settings.RABBITMQ_PORT,
+                )
                 parameters = pika.ConnectionParameters(
                     host=settings.RABBITMQ_HOST,
                     port=settings.RABBITMQ_PORT,
                     virtual_host=settings.RABBITMQ_VHOST,
-                    credentials=pika.PlainCredentials(settings.RABBITMQ_USER, settings.RABBITMQ_PASSWORD),
+                    credentials=pika.PlainCredentials(
+                        settings.RABBITMQ_USER, settings.RABBITMQ_PASSWORD
+                    ),
+                    ssl_options=pika.SSLOptions(
+                        ssl.create_default_context(cafile="/ca.pem"),
+                        settings.RABBITMQ_HOST,
+                    ),
                     heartbeat=60,
                     blocked_connection_timeout=30,
                 )
@@ -59,15 +71,22 @@ class RabbitMQConnectionManager:
             if self._sync_channel is None or self._sync_channel.is_closed:
                 self._sync_channel = conn.channel()
                 self._sync_channel.confirm_delivery()
-                self._sync_channel.basic_qos(prefetch_count=settings.RABBITMQ_PREFETCH_COUNT)
+                self._sync_channel.basic_qos(
+                    prefetch_count=settings.RABBITMQ_PREFETCH_COUNT
+                )
             return self._sync_channel
 
     async def get_async_connection(self) -> aio_pika.abc.AbstractRobustConnection:
         """Retrieves or establishes a resilient asynchronous aio-pika robust connection."""
         if self._async_connection is None or self._async_connection.is_closed:
-            logger.info("Establishing asynchronous RabbitMQ connection to %s:%s", settings.RABBITMQ_HOST, settings.RABBITMQ_PORT)
+            logger.info(
+                "Establishing asynchronous RabbitMQ connection to %s:%s",
+                settings.RABBITMQ_HOST,
+                settings.RABBITMQ_PORT,
+            )
             self._async_connection = await aio_pika.connect_robust(
                 settings.rabbitmq_url,
+                ssl_context=ssl.create_default_context(cafile="/ca.pem"),
                 timeout=10.0,
             )
             self._async_channel = None
@@ -78,7 +97,9 @@ class RabbitMQConnectionManager:
         conn = await self.get_async_connection()
         if self._async_channel is None or self._async_channel.is_closed:
             self._async_channel = await conn.channel(publisher_confirms=True)
-            await self._async_channel.set_qos(prefetch_count=settings.RABBITMQ_PREFETCH_COUNT)
+            await self._async_channel.set_qos(
+                prefetch_count=settings.RABBITMQ_PREFETCH_COUNT
+            )
         return self._async_channel
 
     def check_health(self) -> Dict[str, Any]:
@@ -94,7 +115,7 @@ class RabbitMQConnectionManager:
                 "status": "HEALTHY" if is_open else "DISCONNECTED",
             }
         except Exception as e:
-            logger.warning("RabbitMQ health check failed: %s", str(e))
+            logger.warning("RabbitMQ health check failed: %s", type(e).__name__)
             return {
                 "connected": False,
                 "host": settings.RABBITMQ_HOST,
@@ -113,7 +134,9 @@ class RabbitMQConnectionManager:
                 if self._sync_connection and not self._sync_connection.is_closed:
                     self._sync_connection.close()
             except Exception as e:
-                logger.error("Error closing synchronous RabbitMQ connection: %s", str(e))
+                logger.error(
+                    "Error closing synchronous RabbitMQ connection: %s", str(e)
+                )
             finally:
                 self._sync_channel = None
                 self._sync_connection = None

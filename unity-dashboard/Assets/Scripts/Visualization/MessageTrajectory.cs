@@ -48,6 +48,7 @@ namespace BankFlowAI.Visualization
             var events = SimulationManager.Instance.activeManifest.events.FindAll(e => e.tick == tick);
             foreach (var ev in events)
             {
+                if (ev.encrypted && ev.delivery_status != "PROCESSED") continue;
                 if (!string.IsNullOrEmpty(ev.sender_agent) && !string.IsNullOrEmpty(ev.receiver_agent))
                 {
                     DispatchPacket(ev.sender_agent, ev.receiver_agent, ev.event_type);

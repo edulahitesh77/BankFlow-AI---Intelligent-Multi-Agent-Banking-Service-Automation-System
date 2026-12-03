@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { X, ShieldAlert, CheckCircle2, AlertTriangle, XCircle, ArrowUpRight } from 'lucide-react';
 
-export const ReviewActionModal = ({ request, onClose, onSubmit }) => {
+export const ReviewActionModal = ({ request, onClose, onSubmit, canApprove }) => {
   if (!request) return null;
 
-  const [decision, setDecision] = useState('REVIEW_COMPLETED');
+  const [decision, setDecision] = useState(canApprove ? 'REVIEW_COMPLETED' : 'ESCALATED');
   const [internalNote, setInternalNote] = useState('');
   const [reasonCode, setReasonCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -14,7 +14,7 @@ export const ReviewActionModal = ({ request, onClose, onSubmit }) => {
     {
       key: 'REVIEW_COMPLETED',
       label: 'Complete Review (Concur)',
-      desc: 'Clears review hold and advances request to verified stage.',
+      desc: 'Approves this version for reassignment and fresh verification.',
       icon: CheckCircle2,
       color: 'text-emerald-400 border-emerald-500/40 bg-emerald-950/20',
     },
@@ -98,7 +98,7 @@ export const ReviewActionModal = ({ request, onClose, onSubmit }) => {
           <div className="space-y-2">
             <label className="font-semibold text-slate-300 block">Review Decision Outcome</label>
             <div className="space-y-2">
-              {decisionOptions.map((opt) => {
+              {decisionOptions.filter(opt => canApprove || opt.key !== 'REVIEW_COMPLETED').map((opt) => {
                 const Icon = opt.icon;
                 const isSelected = decision === opt.key;
                 return (

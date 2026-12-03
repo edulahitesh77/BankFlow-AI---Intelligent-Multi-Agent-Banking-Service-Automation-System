@@ -38,7 +38,9 @@ class ServiceAgent(BaseBankingAgent):
 
     def can_handle_service(self, service_type: ServiceType) -> bool:
         """Checks if the service agent has the skill required for the request."""
-        val = service_type.value if hasattr(service_type, "value") else str(service_type)
+        val = (
+            service_type.value if hasattr(service_type, "value") else str(service_type)
+        )
         return val in self.supported_skills or "ALL" in self.supported_skills
 
     def execute_service(self, db: Session, request: Request) -> Request:
@@ -58,7 +60,43 @@ class ServiceAgent(BaseBankingAgent):
                 f"Service agent '{self.agent_code}' with skills {self.supported_skills} cannot process '{request.service_type}'."
             )
 
-        orig_status = request.request_status.value if hasattr(request.request_status, "value") else str(request.request_status)
+        from app.agents.verification_agent import VerificationAgent
+        from app.agents.intake_agent import IntakeAgent
+
+        valid, _, _ = IntakeAgent.validate_request_completeness(self, request)
+        ok, reason, target = VerificationAgent.verify_request_prerequisites(
+            self, db, request
+        )
+        if (
+            not valid
+            or not ok
+            or target != RequestStatus.VERIFIED
+            or request.review_required
+        ):
+            transition_request(
+                db,
+                request,
+                RequestStatus.REJECTED_INPUT,
+                self.agent_code,
+                reason_code=reason if not ok else "SERVICE_GATE_FAILED",
+            )
+            MessagePublisher.publish_event(
+                db,
+                StandardBankingMessage(
+                    request_id=request.request_id,
+                    request_version=request.assignment_version,
+                    sender_agent_id=self.agent_code,
+                    receiver_agent_id="AGT-SUPERVISOR-01",
+                    event_type=BankingEventType.SERVICE_FAILED,
+                    reason_code="SERVICE_GATE_FAILED",
+                ),
+            )
+            return request
+        orig_status = (
+            request.request_status.value
+            if hasattr(request.request_status, "value")
+            else str(request.request_status)
+        )
         self.assign_request(request.request_id, version=request.assignment_version)
 
         # 1. Transition to IN_SERVICE
@@ -79,11 +117,17 @@ class ServiceAgent(BaseBankingAgent):
             receiver_agent_id="AGT-SUPERVISOR-01",
             event_type=BankingEventType.SERVICE_STARTED,
             payload={
-                "service_agent": self.agent_code,
-                "service_type": request.service_type.value if hasattr(request.service_type, "value") else str(request.service_type),
+                "service_type": request.service_type.value
+                if hasattr(request.service_type, "value")
+                else str(request.service_type)
             },
         )
-        MessagePublisher.publish_event(db=db, message=msg_started, previous_state=orig_status, new_state="IN_SERVICE")
+        MessagePublisher.publish_event(
+            db=db,
+            message=msg_started,
+            previous_state=orig_status,
+            new_state="IN_SERVICE",
+        )
 
         # 2. Simulated fulfillment logic
         payload = request.payload or {}
@@ -94,11 +138,17 @@ class ServiceAgent(BaseBankingAgent):
         }
 
         if request.service_type == ServiceType.CHEQUE_BOOK:
-            fulfillment_record["dispatch_tracking_number"] = f"SYN-POST-{request.request_id}"
-            fulfillment_record["leaves_dispatched"] = payload.get("cheque_leaves", payload.get("number_of_leaves", 25))
+            fulfillment_record["dispatch_tracking_number"] = (
+                f"SYN-POST-{request.request_id}"
+            )
+            fulfillment_record["leaves_dispatched"] = payload.get(
+                "cheque_leaves", payload.get("number_of_leaves", 25)
+            )
 
         elif request.service_type == ServiceType.DEBIT_CARD_REPLACEMENT:
-            fulfillment_record["synthetic_card_reference"] = f"SYN-CARD-{request.request_id[-5:]}"
+            fulfillment_record["synthetic_card_reference"] = (
+                f"SYN-CARD-{request.request_id[-5:]}"
+            )
 
         elif request.service_type == ServiceType.ADDRESS_UPDATE:
             fulfillment_record["ledger_record_updated"] = True
@@ -129,12 +179,14 @@ class ServiceAgent(BaseBankingAgent):
             sender_agent_id=self.agent_code,
             receiver_agent_id="AGT-SUPERVISOR-01",
             event_type=BankingEventType.SERVICE_COMPLETED,
-            payload={
-                "service_agent": self.agent_code,
-                "fulfillment_data": fulfillment_record,
-            },
+            payload={},
         )
-        MessagePublisher.publish_event(db=db, message=msg_completed, previous_state="IN_SERVICE", new_state="COMPLETED")
+        MessagePublisher.publish_event(
+            db=db,
+            message=msg_completed,
+            previous_state="IN_SERVICE",
+            new_state="COMPLETED",
+        )
 
         # Notify Customer
         dispatch_customer_notification(

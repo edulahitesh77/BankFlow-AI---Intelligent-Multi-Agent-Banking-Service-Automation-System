@@ -76,6 +76,7 @@ def decode_access_token(token: str, db: Optional[Session] = None) -> Dict[str, A
             token,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
+            options={"require":["exp","sub","jti","type"]},
         )
 
         jti = payload.get("jti")
@@ -112,6 +113,7 @@ def revoke_token(token: str, db: Optional[Session] = None) -> None:
             token,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
+            options={"require":["exp","sub","jti","type"]},
         )
     except jwt.PyJWTError:
         return

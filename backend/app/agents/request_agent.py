@@ -39,7 +39,11 @@ class RequestAgent(BaseBankingAgent):
         Accepts assignment of a CLASSIFIED request, transitions state to QUEUED,
         marks this agent instance as BUSY, and publishes REQUEST_ASSIGNED and REQUEST_ACCEPTED.
         """
-        orig_status = request.request_status.value if hasattr(request.request_status, "value") else str(request.request_status)
+        orig_status = (
+            request.request_status.value
+            if hasattr(request.request_status, "value")
+            else str(request.request_status)
+        )
         self.assign_request(request.request_id, version=request.assignment_version)
         self.assigned_at = datetime.now(timezone.utc)
 
@@ -64,11 +68,14 @@ class RequestAgent(BaseBankingAgent):
             receiver_agent_id=self.agent_code,
             event_type=BankingEventType.REQUEST_ASSIGNED,
             payload={
-                "worker": self.agent_code,
-                "service_type": request.service_type.value if hasattr(request.service_type, "value") else str(request.service_type),
+                "service_type": request.service_type.value
+                if hasattr(request.service_type, "value")
+                else str(request.service_type)
             },
         )
-        MessagePublisher.publish_event(db=db, message=msg_assigned, previous_state=orig_status, new_state="QUEUED")
+        MessagePublisher.publish_event(
+            db=db, message=msg_assigned, previous_state=orig_status, new_state="QUEUED"
+        )
 
         # 2. Publish REQUEST_ACCEPTED event to Verification Agent
         msg_accepted = StandardBankingMessage(
@@ -77,19 +84,23 @@ class RequestAgent(BaseBankingAgent):
             sender_agent_id=self.agent_code,
             receiver_agent_id="AGT-VERIF-01",
             event_type=BankingEventType.REQUEST_ACCEPTED,
-            payload={
-                "worker": self.agent_code,
-                "account_id": request.account_id,
-            },
+            payload={},
         )
-        MessagePublisher.publish_event(db=db, message=msg_accepted, previous_state="QUEUED", new_state="QUEUED")
+        MessagePublisher.publish_event(
+            db=db, message=msg_accepted, previous_state="QUEUED", new_state="QUEUED"
+        )
 
         # Broadcast UNAVAILABLE since worker is now busy
         self.emit_availability(db, is_available=False)
 
         return request
 
-    def complete_and_release(self, db: Session, request: Request, final_status: RequestStatus = RequestStatus.COMPLETED) -> None:
+    def complete_and_release(
+        self,
+        db: Session,
+        request: Request,
+        final_status: RequestStatus = RequestStatus.COMPLETED,
+    ) -> None:
         """
         Releases ownership of the request and returns the agent back to IDLE / AVAILABLE.
         Protects against stale agents completing tasks that were already reassigned.
@@ -122,28 +133,26 @@ class RequestAgent(BaseBankingAgent):
             sender_agent_id=self.agent_code,
             receiver_agent_id="AGT-SUPERVISOR-01",
             event_type=BankingEventType.AGENT_HEARTBEAT,
-            payload={
-                "agent_type": self.agent_type.value if hasattr(self.agent_type, "value") else str(self.agent_type),
-                "availability": self.availability_status,
-                "processing_status": self.processing_status,
-                "completed_tasks": self.completed_work_count,
-            },
+            payload={},
         )
         return MessagePublisher.publish_event(db=db, message=msg)
 
-    def emit_availability(self, db: Session, is_available: bool) -> StandardBankingMessage:
+    def emit_availability(
+        self, db: Session, is_available: bool
+    ) -> StandardBankingMessage:
         """Broadcasts AGENT_AVAILABLE or AGENT_UNAVAILABLE state change."""
         self.last_active_at = datetime.now(timezone.utc)
-        evt_type = BankingEventType.AGENT_AVAILABLE if is_available else BankingEventType.AGENT_UNAVAILABLE
+        evt_type = (
+            BankingEventType.AGENT_AVAILABLE
+            if is_available
+            else BankingEventType.AGENT_UNAVAILABLE
+        )
         msg = StandardBankingMessage(
             request_id="AVAILABILITY_STATE",
             request_version=0,
             sender_agent_id=self.agent_code,
             receiver_agent_id="WorkloadScheduler",
             event_type=evt_type,
-            payload={
-                "availability": "AVAILABLE" if is_available else "BUSY",
-                "current_request_id": self.current_request_id,
-            },
+            payload={},
         )
         return MessagePublisher.publish_event(db=db, message=msg)

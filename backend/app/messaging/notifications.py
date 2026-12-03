@@ -23,6 +23,8 @@ def dispatch_customer_notification(
     """
     Creates an isolated customer notification record linked to the customer's account.
     """
+    if request.execution_mode == "LIVE" and not db.info.get("notify"):
+        return None  # dedicated subscriber creates live notifications
     if not request.customer_id:
         return None
 
@@ -39,5 +41,4 @@ def dispatch_customer_notification(
         logger.debug("Dispatched customer notification for customer %s on request %s", request.customer_id, request.request_id)
         return notif
     except Exception as e:
-        logger.error("Failed to generate customer notification: %s", str(e))
-        return None
+        raise

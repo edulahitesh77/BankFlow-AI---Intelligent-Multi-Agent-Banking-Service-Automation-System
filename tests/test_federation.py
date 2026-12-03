@@ -22,24 +22,40 @@ from app.database import get_db, BranchDatabaseManager
 from app.models.user import User, UserRole
 from app.models.employee import Employee
 from app.models.customer import Customer
-from app.models.account import Account
-from app.models.branch import Branch
-from app.models.federation_event import FederationEvent
 from app.auth.jwt_handler import create_access_token, clear_revoked_tokens
 from app.auth.security import hash_password, login_rate_limiter
-from app.federation.schemas import CrossBranchRequest, CrossBranchResponse
-from app.federation.gateway import FederationGateway
-from app.federation.security import FederationSecurityManager, BRANCH_SECRETS
+from app.federation.schemas import CrossBranchRequest
+from app.federation.gateway import exchange
+from app.federation.security import ACCOUNT, KYC, ELIGIBLE, binding, mac, make_request
 from app.federation.seed import seed_all_branches
 
 
 @pytest.fixture(scope="session", autouse=True)
 def setup_federation_databases():
     """Ensure branch tables and test synthetic data exist across branch databases."""
-    try:
-        seed_all_branches(is_test=False)
-    except Exception as e:
-        print(f"Federation test seeding note: {e}")
+    seed_all_branches(is_test=True)
+    from app.live.provision import fixtures
+
+    for bid in ("CHE001", "HYD001", "BLR001"):
+        with BranchDatabaseManager.get_session(bid, is_test=True) as db:
+            fixtures(db, bid)
+            db.commit()
+
+
+@pytest.fixture
+def destination(monkeypatch):
+    # Exercise both real MACs and destination SQL in the isolated branch test
+    # databases. HTTPS and the deployed services are covered by phase11_check.
+    from app.federation import gateway, branch
+
+    def local(dest, path, data, sig, **kwargs):
+        monkeypatch.setattr(branch, "POOL", dest)
+        with BranchDatabaseManager.get_session(dest, is_test=True) as db:
+            return branch.confirm(
+                db, CrossBranchRequest(**data), sig, path == "/receipt"
+            ), None
+
+    monkeypatch.setattr(gateway, "rpc", local)
 
 
 @pytest.fixture(scope="function")
@@ -127,218 +143,105 @@ def customer_auth(db_session: Session) -> Tuple[User, Customer, str]:
 # 1. Functional Federation Scenarios (F1 - F6)
 # ============================================================================
 
-def test_f1_bengaluru_to_chennai_authorized(db_session: Session):
-    """
-    Test F1: Bengaluru (BLR001) sends an authorized account-status confirmation
-    request to Chennai (CHE001).
-    Expectations:
-    - Authentication succeeds with BLR001 secret.
-    - Scope authorization succeeds.
-    - Only permitted synthetic confirmation fields returned.
-    - Audit event is persisted.
-    """
-    req = CrossBranchRequest(
-        source_branch_id="BLR001",
-        destination_branch_id="CHE001",
-        requested_scope="ACCOUNT_STATUS_CONFIRMATION",
-        request_id="REQ-F1-BLR-001",
-        correlation_id=f"f1-corr-{uuid.uuid4().hex[:8]}",
-        query_params={"synthetic_account_number": "ACC-CHE001-1001"},
-    )
 
-    api_key = BRANCH_SECRETS["BLR001"]
-    res = FederationGateway.process_cross_branch_request(req, api_key=api_key, gateway_db=db_session)
-
-    assert res.status == "SUCCESS"
-    assert res.authorization_result == "AUTHORIZED"
-    assert res.source_branch_id == "BLR001"
-    assert res.destination_branch_id == "CHE001"
-    assert res.data is not None
-
-    # Verify Principle of Least Privilege: only permitted status fields
-    assert "account_status" in res.data
-    assert "is_confirmed" in res.data
-    assert "branch_id" in res.data
-    assert res.data["is_confirmed"] is True
-    # Verify no PII or credentials leaked
-    assert "password_hash" not in res.data
-    assert "balance" not in res.data
-
-    # Verify audit event persistence
-    evt = db_session.query(FederationEvent).filter(
-        FederationEvent.correlation_id == req.correlation_id
-    ).first()
-    assert evt is not None
-    assert evt.event_status == "SUCCESS"
+def fixture_request(dest="CHE001", scope=ACCOUNT, subject="CLASSROOM-A"):
+    query = {"subject": subject}
+    if scope != KYC:
+        query["account"] = "CLASSROOM-A-" + dest
+    if scope == ELIGIBLE:
+        query["service"] = "CHEQUE_BOOK"
+    return make_request(dest, scope, uuid.uuid4().hex, query, source="BLR001")
 
 
-def test_f2_bengaluru_to_hyderabad_authorized(db_session: Session):
-    """
-    Test F2: Bengaluru (BLR001) executes an authorized KYC verification
-    request to Hyderabad (HYD001).
-    """
-    req = CrossBranchRequest(
-        source_branch_id="BLR001",
-        destination_branch_id="HYD001",
-        requested_scope="CUSTOMER_KYC_VERIFICATION",
-        request_id="REQ-F2-BLR-002",
-        correlation_id=f"f2-corr-{uuid.uuid4().hex[:8]}",
-        query_params={"customer_code": "CUST-HYD001-0001"},
-    )
-
-    api_key = BRANCH_SECRETS["BLR001"]
-    res = FederationGateway.process_cross_branch_request(req, api_key=api_key, gateway_db=db_session)
-
-    assert res.status == "SUCCESS"
-    assert res.authorization_result == "AUTHORIZED"
-    assert res.data["is_verified"] is True
-    assert res.data["branch_id"] == "HYD001"
+def signed(req):
+    return mac(req.source_branch_id, "submit", binding(req))
 
 
-def test_f3_unauthorized_branch_credentials(db_session: Session):
-    """
-    Test F3: Attempt to send a federation request using invalid branch credentials.
-    Expectations:
-    - Authentication fails with REJECTED_INVALID_CREDENTIALS.
-    - Zero protected destination data returned.
-    - Security event recorded on gateway.
-    """
-    req = CrossBranchRequest(
-        source_branch_id="BLR001",
-        destination_branch_id="CHE001",
-        requested_scope="ACCOUNT_STATUS_CONFIRMATION",
-        request_id="REQ-F3-ATTACK-001",
-        correlation_id=f"f3-corr-{uuid.uuid4().hex[:8]}",
-        query_params={"synthetic_account_number": "ACC-CHE001-1001"},
-    )
-
-    attacker_key = "invalid_spoofed_secret_key_123"
-    res = FederationGateway.process_cross_branch_request(req, api_key=attacker_key, gateway_db=db_session)
-
-    assert res.status == "REJECTED"
-    assert res.authorization_result == "REJECTED_INVALID_CREDENTIALS"
-    assert res.data is None
-    assert "Invalid or unregistered credentials" in res.error_message
-
-    # Verify security audit event is logged
-    evt = db_session.query(FederationEvent).filter(
-        FederationEvent.correlation_id == req.correlation_id
-    ).first()
-    assert evt is not None
-    assert evt.authorization_result == "REJECTED_INVALID_CREDENTIALS"
-
-
-def test_f4_unauthorized_information_scope(db_session: Session):
-    """
-    Test F4: A branch requests information outside its permitted scope
-    (e.g. FULL_ACCOUNT_EXTRACT).
-    Expectations:
-    - Request rejected with REJECTED_UNAUTHORIZED_SCOPE.
-    - Destination data is NOT accessed.
-    """
-    req = CrossBranchRequest(
-        source_branch_id="BLR001",
-        destination_branch_id="CHE001",
-        requested_scope="FULL_ACCOUNT_EXTRACT",
-        request_id="REQ-F4-SCOPE-001",
-        correlation_id=f"f4-corr-{uuid.uuid4().hex[:8]}",
-        query_params={"synthetic_account_number": "ACC-CHE001-1001"},
-    )
-
-    api_key = BRANCH_SECRETS["BLR001"]
-    res = FederationGateway.process_cross_branch_request(req, api_key=api_key, gateway_db=db_session)
-
-    assert res.status == "REJECTED"
-    assert res.authorization_result == "REJECTED_UNAUTHORIZED_SCOPE"
-    assert res.data is None
-
-
-def test_f5_duplicate_federation_request(db_session: Session):
-    """
-    Test F5: Send the exact same federation request twice with the same correlation_id.
-    Expectations:
-    - Anti-replay duplicate protection recognizes seen correlation_id.
-    - Status returned is DUPLICATE.
-    - Operation is not re-executed against destination database.
-    """
-    corr_id = f"f5-corr-dedup-{uuid.uuid4().hex[:8]}"
-    req = CrossBranchRequest(
-        source_branch_id="BLR001",
-        destination_branch_id="CHE001",
-        requested_scope="ACCOUNT_STATUS_CONFIRMATION",
-        request_id="REQ-F5-DEDUP-001",
-        correlation_id=corr_id,
-        query_params={"synthetic_account_number": "ACC-CHE001-1001"},
-    )
-
-    api_key = BRANCH_SECRETS["BLR001"]
-    # First submission
-    res1 = FederationGateway.process_cross_branch_request(req, api_key=api_key, gateway_db=db_session)
-    assert res1.status == "SUCCESS"
-
-    # Second submission with identical correlation_id
-    res2 = FederationGateway.process_cross_branch_request(req, api_key=api_key, gateway_db=db_session)
-    assert res2.status == "DUPLICATE"
-    assert res2.authorization_result == "DUPLICATE_REQUEST"
-
-
-def test_f6_destination_branch_unavailable(db_session: Session, monkeypatch):
-    """
-    Test F6: Simulate destination branch database outage or network failure.
-    Expectations:
-    - Gateway catches connectivity failure gracefully without crashing.
-    - Returns status FAILED.
-    - Failure event recorded in audit logs.
-    """
-    req = CrossBranchRequest(
-        source_branch_id="BLR001",
-        destination_branch_id="CHE001",
-        requested_scope="ACCOUNT_STATUS_CONFIRMATION",
-        request_id="REQ-F6-OUTAGE-001",
-        correlation_id=f"f6-corr-outage-{uuid.uuid4().hex[:8]}",
-        query_params={"synthetic_account_number": "ACC-CHE001-1001"},
-    )
-
-    # Monkeypatch get_session to simulate destination outage
-    def mock_broken_session(branch_id, is_test=False):
-        raise ConnectionError(f"Simulated network timeout to branch {branch_id}")
-
-    monkeypatch.setattr(BranchDatabaseManager, "get_session", mock_broken_session)
-
-    api_key = BRANCH_SECRETS["BLR001"]
-    res = FederationGateway.process_cross_branch_request(req, api_key=api_key, gateway_db=db_session)
-
-    assert res.status == "FAILED"
-    assert "currently unavailable" in res.error_message
-
-
-# ============================================================================
-# 2. FastAPI Endpoints & RBAC Isolation Tests
-# ============================================================================
-
-def test_api_exchange_endpoint(client: TestClient, bank_employee_auth):
-    """Verify POST /api/federation/exchange processes requests with authentication."""
-    _, _, token = bank_employee_auth
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-Branch-Key": BRANCH_SECRETS["BLR001"],
+@pytest.mark.parametrize(
+    "dest,scope,subject,ok",
+    [
+        ("CHE001", ACCOUNT, "CLASSROOM-A", True),
+        ("HYD001", KYC, "CLASSROOM-A", True),
+        ("HYD001", KYC, "CLASSROOM-B", False),
+        ("CHE001", ACCOUNT, "CLASSROOM-B", False),
+        ("CHE001", ELIGIBLE, "MISSING", False),
+    ],
+)
+def test_scoped_confirmation(db_session, destination, dest, scope, subject, ok):
+    req = fixture_request(dest, scope, subject)
+    res = exchange(db_session, req, signed(req))
+    assert res["authorization_result"] == "AUTHORIZED" and res["confirmed"] is ok
+    assert res["destination_audit"] and res["gateway_audit"]
+    assert not set(res) & {
+        "balance",
+        "subject",
+        "account",
+        "customer_code",
+        "password_hash",
     }
 
-    payload = {
-        "source_branch_id": "BLR001",
-        "destination_branch_id": "CHE001",
-        "requested_scope": "ACCOUNT_STATUS_CONFIRMATION",
-        "request_id": "REQ-API-001",
-        "correlation_id": f"api-corr-{uuid.uuid4().hex[:8]}",
-        "query_params": {"synthetic_account_number": "ACC-CHE001-1001"},
-    }
 
-    resp = client.post("/api/federation/exchange", json=payload, headers=headers)
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["status"] == "SUCCESS"
-    assert data["authorization_result"] == "AUTHORIZED"
-    assert data["data"]["is_confirmed"] is True
+@pytest.mark.parametrize(
+    "problem,code",
+    [
+        ("key", "INVALID_SIGNATURE"),
+        ("body", "INVALID_SIGNATURE"),
+        ("scope", "UNAUTHORIZED_SCOPE"),
+        ("expiry", "EXPIRED"),
+        ("branch", "UNKNOWN_BRANCH"),
+    ],
+)
+def test_authorization_before_destination(db_session, problem, code):
+    req = fixture_request()
+    if problem == "scope":
+        req.requested_scope = "FORBIDDEN"
+    if problem == "expiry":
+        req.timestamp -= 300
+    if problem == "branch":
+        req.destination_branch_id = "NONE"
+    sig = signed(req) if problem != "key" else "invalid"
+    if problem == "body":
+        req.query_params["subject"] = "OTHER"
+    result = exchange(db_session, req, sig)
+    assert result["authorization_result"] == code
+    assert not result["confirmed"] and "destination_audit" not in result
+
+
+def test_f5_duplicate_federation_request(db_session, destination):
+    req = fixture_request()
+    assert exchange(db_session, req, signed(req))["confirmed"]
+    assert exchange(db_session, req, signed(req))["authorization_result"] == "REPLAY"
+
+
+def test_f6_destination_branch_unavailable(db_session, monkeypatch):
+    def offline(*args, **kwargs):
+        raise ConnectionError()
+
+    monkeypatch.setattr("app.federation.gateway.rpc", offline)
+    req = fixture_request()
+    result = exchange(db_session, req, signed(req))
+    assert not result["confirmed"] and result["status"] == "FAILED"
+    assert exchange(db_session, req, signed(req))["authorization_result"] == "REPLAY"
+
+
+def test_api_exchange_endpoint(client, bank_employee_auth, destination):
+    req = fixture_request()
+    headers = {"Authorization": "Bearer " + bank_employee_auth[2]}
+    assert (
+        client.post(
+            "/api/federation/exchange", json=req.model_dump(), headers=headers
+        ).status_code
+        == 403
+    )
+    headers["X-Signature"] = signed(req)
+    res = client.post(
+        "/api/federation/exchange", json=req.model_dump(), headers=headers
+    )
+    assert res.status_code == 200 and res.json()["result"]["confirmed"]
+    assert all(
+        res.json()["result"].get(side + "_audit")
+        for side in ("source", "gateway", "destination")
+    )
 
 
 def test_api_branches_endpoint(client: TestClient, bank_employee_auth):

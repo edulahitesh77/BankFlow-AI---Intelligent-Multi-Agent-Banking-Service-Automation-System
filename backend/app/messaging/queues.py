@@ -27,6 +27,9 @@ def declare_queues_and_bindings(channel: Optional[BlockingChannel] = None) -> No
     """
     ch = channel or connection_manager.get_sync_channel()
 
+    from app.live.protocol import POOL
+    if POOL != "TEST":
+        return  # definitions provisioned by broker owner
     # Ensure exchanges exist before declaring queues
     declare_exchanges(ch)
 
@@ -78,7 +81,8 @@ def inspect_queues_status(channel: Optional[BlockingChannel] = None) -> List[Dic
     declare_queues_and_bindings(ch)
 
     results = []
-    for q_name in ALL_QUEUES:
+    from app.live.protocol import POOL, GROUPS
+    for q_name in (ALL_QUEUES if POOL=="TEST" else ["live."+g for g in (*GROUPS,"dead")]):
         try:
             # Passive declare returns (method, queue_name, message_count, consumer_count)
             res = ch.queue_declare(queue=q_name, passive=True)

@@ -340,7 +340,7 @@ export const AgentWorkDeck = ({
                         Standby • Ready for Next Assignment
                       </span>
                       <span className="text-[11px] text-slate-400 font-mono block">
-                        Listening on queue: <span className="text-slate-300 font-bold">bankflow.queue.{agent.agent_code}</span>
+                        No task observed for <span className="text-slate-300 font-bold">{agent.agent_code}</span>
                       </span>
                     </div>
                   )}
@@ -363,7 +363,7 @@ export const AgentWorkDeck = ({
                   <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80">
                     <span className="text-[10px] uppercase font-semibold text-slate-400 block">Health</span>
                     <span className="text-xs font-bold font-mono text-emerald-400 mt-1 block">
-                      {agent.health_status || 'HEALTHY'}
+                      {agent.health_status || 'UNKNOWN'}
                     </span>
                   </div>
                 </div>

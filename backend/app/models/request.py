@@ -91,6 +91,10 @@ class Request(Base):
     requires_federation = Column(Boolean, default=False, nullable=False)
     federation_status = Column(String(50), nullable=True)
 
+    execution_mode = Column(String, default="SIM", nullable=False)
+    run_id = Column(String)
+    approved_version = Column(Integer)
+    experiment = Column(String)
     required_skill = Column(String(100), nullable=True)
     completeness_status = Column(String(50), nullable=True, default="PENDING")
     review_required = Column(Boolean, default=False, nullable=False)

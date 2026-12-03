@@ -14,6 +14,7 @@ from app.models.user import User
 from app.auth.dependencies import require_bank_employee
 from app.services.visualizer_service import VisualizerService
 from app.simulation.exporter import SimulationExporter
+from app.live.api import teacher, topology, security, probe, remote
 
 
 class FederationSimulatePayload(BaseModel):
@@ -124,7 +125,7 @@ def get_federation_topology(
     db: Session = Depends(get_db),
 ):
     """Returns branches BLR001, CHE001, HYD001, Central Gateway node, and real events."""
-    return VisualizerService.get_federation_topology(db)
+    return topology(db)
 
 
 @router.post(
@@ -135,17 +136,20 @@ def get_federation_topology(
 )
 def simulate_federation_exchange(
     payload: FederationSimulatePayload,
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
     db: Session = Depends(get_db),
 ):
     """Executes real inter-branch request through Federation Gateway and returns packet journey."""
-    return VisualizerService.simulate_federation_exchange(
-        db=db,
-        source_branch_id=payload.source_branch_id,
-        destination_branch_id=payload.destination_branch_id,
-        requested_scope=payload.requested_scope,
-        auth_mode=payload.auth_mode,
-    )
+    result=remote(payload.source_branch_id,"/classroom",dict(action="federation",mode=payload.auth_mode,
+                  dest=payload.destination_branch_id,scope=payload.requested_scope))["exchange"]
+    stages=["SOURCE_DISPATCH"]
+    if result.get("signature_valid"):
+        stages.append("GATEWAY_HMAC_AUTHENTICATION")
+    if result.get("destination_audit"):
+        stages.extend(["GATEWAY_SCOPE_AUTHORIZATION","DESTINATION_RECEIPT"])
+    if result["status"]=="REJECTED":
+        stages.append("ACCESS_DENIED_HALTED")
+    return dict(is_success=result["confirmed"],result=result,trajectory_steps=[dict(stage=s) for s in stages])
 
 
 # =============================================================================
@@ -163,7 +167,7 @@ def get_security_overview(
     db: Session = Depends(get_db),
 ):
     """Retrieves verified configuration for Argon2id, JWT, AES-256-GCM, TLS, and RBAC."""
-    return VisualizerService.get_security_overview(db)
+    return security(db)
 
 
 @router.post(
@@ -174,11 +178,11 @@ def get_security_overview(
 )
 def execute_security_scenario(
     payload: SecurityScenarioPayload,
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
     db: Session = Depends(get_db),
 ):
     """Executes one of the 7 authentic security verification scenarios and logs real audit trail."""
-    return VisualizerService.execute_security_scenario(db, scenario_id=payload.scenario_id)
+    return probe(db,payload.scenario_id)
 
 
 # =============================================================================
@@ -196,7 +200,8 @@ def get_recovery_sequence(
     db: Session = Depends(get_db),
 ):
     """Retrieves real agent failure and recovery events from PostgreSQL."""
-    return VisualizerService.get_recovery_sequence(db)
+    from app.live.evidence import snapshot
+    return {"failures":snapshot(db)["failures"]}
 
 
 @router.post(
@@ -207,9 +212,9 @@ def get_recovery_sequence(
 )
 def simulate_recovery_sequence(
     payload: RecoverySimulatePayload,
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
     db: Session = Depends(get_db),
 ):
     """Performs agent failure detection, task isolation, and atomic worker reassignment."""
-    return VisualizerService.simulate_recovery_sequence(db, failed_agent_code=payload.failed_agent_code)
+    return remote("BLR001","/classroom",dict(action="start",mode="failure"))
 

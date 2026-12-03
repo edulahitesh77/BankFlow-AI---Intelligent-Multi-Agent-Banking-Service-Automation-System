@@ -6,8 +6,8 @@ Provides multi-agent swarm status, individual agent introspection, and workload 
 
 import asyncio
 import logging
-from typing import List, Optional
-from fastapi import APIRouter, Depends, status, WebSocket, WebSocketDisconnect, Query
+from typing import List
+from fastapi import APIRouter, Depends, status, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 from app.database import get_db, SessionLocal
 from app.models.user import User, UserRole
@@ -91,13 +91,16 @@ def get_realtime_monitoring_snapshot(
 @router.websocket("/ws")
 async def websocket_agent_monitoring(
     websocket: WebSocket,
-    token: Optional[str] = Query(None),
     auth_db: Session = Depends(get_db),
 ):
     """
     WebSocket endpoint streaming live multi-agent swarm updates every 1.5 seconds.
     Requires valid JWT token authentication belonging to BANK_EMPLOYEE, SUPERVISOR, or ADMINISTRATOR.
     """
+    token = None
+    protocols = websocket.scope.get("subprotocols", [])
+    if len(protocols) == 2 and protocols[0] == "bankflow":
+        token = protocols[1]
     if not token:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
@@ -116,17 +119,27 @@ async def websocket_agent_monitoring(
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
     except Exception as auth_err:
-        logger.warning("WebSocket authentication failed: %s", auth_err)
+        logger.warning("WebSocket authentication failed (%s)", type(auth_err).__name__)
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await websocket.accept()
-    logger.info("WebSocket agent monitoring client connected (User: %s)", payload.get("sub"))
+    await websocket.accept(subprotocol="bankflow" if "bankflow" in protocols else None)
+    logger.info(
+        "WebSocket agent monitoring client connected (User: %s)", payload.get("sub")
+    )
 
     try:
         while True:
             db: Session = SessionLocal()
             try:
+                try:
+                    decode_access_token(token, db)
+                    auth_db.refresh(user)
+                    if not user.is_active or user.role.value != payload["role"]:
+                        raise ValueError()
+                except Exception:
+                    await websocket.close(code=1008)
+                    return
                 data = AgentService.get_realtime_monitoring_data(db)
                 await websocket.send_json(data)
             finally:
@@ -135,7 +148,7 @@ async def websocket_agent_monitoring(
     except WebSocketDisconnect:
         logger.info("WebSocket agent monitoring client disconnected.")
     except Exception as e:
-        logger.error("WebSocket agent monitoring error: %s", str(e))
+        logger.error("WebSocket agent monitoring error (%s)", type(e).__name__)
 
 
 @router.get(

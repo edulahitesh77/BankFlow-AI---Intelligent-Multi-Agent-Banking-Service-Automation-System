@@ -33,8 +33,8 @@ class BrokerService:
             "host": health.get("host"),
             "port": health.get("port"),
             "vhost": health.get("vhost"),
-            "main_exchange": MAIN_EXCHANGE,
-            "dlx_exchange": DEAD_LETTER_EXCHANGE,
+            "main_exchange": MAIN_EXCHANGE if health.get("vhost")=="test" else "live",
+            "dlx_exchange": DEAD_LETTER_EXCHANGE if health.get("vhost")=="test" else "live",
         }
 
     @staticmethod
@@ -80,7 +80,7 @@ class BrokerService:
                     "new_state": ev.new_state,
                     "timestamp": ev.timestamp.isoformat() if ev.timestamp else None,
                     "reason_code": ev.reason_code,
-                    "payload": ev.payload,
+                    "payload": {},
                 }
                 for ev in items
             ],
@@ -111,13 +111,21 @@ class BrokerService:
                 "new_state": ev.new_state,
                 "timestamp": ev.timestamp.isoformat() if ev.timestamp else None,
                 "reason_code": ev.reason_code,
-                "payload": ev.payload,
+                "payload": {},
             })
         return timeline
 
     @staticmethod
     def get_communication_statistics(db: Session) -> Dict[str, Any]:
         """Computes aggregate communication throughput, duplicate catches, and error metrics."""
+        from app.live.protocol import POOL
+        from sqlalchemy import text
+        if POOL!="TEST":
+            return dict(db.execute(text("""SELECT count(published) total_messages_published,
+                (SELECT count(*) FROM receipts) total_messages_consumed,
+                count(*) FILTER(WHERE status='PROCESSED') successfully_processed,
+                coalesce(sum(duplicates),0) duplicate_messages_caught,coalesce(sum(retries),0) retried_messages,
+                count(*) FILTER(WHERE dlq) dead_letter_messages FROM outbox""")).mappings().one())
         total_published = db.query(func.count(AgentEvent.id)).scalar() or 0
         total_consumed = db.query(func.count(ProcessedMessage.id)).scalar() or 0
         successfully_processed = (

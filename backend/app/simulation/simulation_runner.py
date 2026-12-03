@@ -14,8 +14,6 @@ from app.models.request import Request, ServiceType, RequestStatus
 from app.models.customer import Customer
 from app.models.account import Account
 from app.models.user import User, UserRole
-from app.models.agent import AgentType
-from app.auth.security import hash_password
 from app.simulation.configuration import SimulationConfig
 from app.simulation.model import BankingSimulationModel
 
@@ -296,7 +294,7 @@ class SimulationRunner:
                 user = User(
                     username="sim_customer_01",
                     email="sim_customer@bankflow.synthetic",
-                    password_hash=hash_password("SimPass@2026!"),
+                    password_hash=None,
                     role=UserRole.CUSTOMER,
                     is_active=True,
                 )

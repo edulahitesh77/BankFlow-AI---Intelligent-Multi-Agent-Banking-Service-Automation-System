@@ -103,9 +103,9 @@ export const AgentMonitoringTab = () => {
         const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         // Connect via Vite proxy or direct port 8000
         const host = window.location.port === '5173' ? `${window.location.hostname}:8000` : window.location.host;
-        const wsUrl = `${wsProtocol}//${host}/ws/agents/monitoring?token=${encodeURIComponent(token)}`;
+        const wsUrl = `${wsProtocol}//${host}/ws/agents/monitoring`;
 
-        const ws = new WebSocket(wsUrl);
+        const ws = new WebSocket(wsUrl, ["bankflow",token]);
         wsRef.current = ws;
 
         ws.onopen = () => {

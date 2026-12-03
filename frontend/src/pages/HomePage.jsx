@@ -135,7 +135,7 @@ export const HomePage = () => {
                 </div>
                 <div className="flex items-center space-x-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                  <span>Immutable audit logging & multi-agent routing oversight</span>
+                  <span>Audit logging & multi-agent routing oversight</span>
                 </div>
               </div>
             </div>

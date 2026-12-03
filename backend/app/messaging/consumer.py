@@ -37,19 +37,22 @@ class MessageConsumer:
         """
         Parses, validates, deduplicates, and dispatches a single raw AMQP message body.
         """
+        from app.live.protocol import POOL
+        if POOL!="TEST":
+            raise RuntimeError("Plaintext fixtures are restricted to legacy offline unit tests")
         # 1. Parse JSON
         try:
             body_dict = json.loads(body_bytes.decode("utf-8"))
         except Exception as e:
-            logger.error("Consumer '%s' rejected malformed non-JSON message: %s", consumer_name, str(e))
-            return {"status": "REJECTED_MALFORMED", "error": f"Invalid JSON: {str(e)}"}
+            logger.error("Consumer '%s' rejected malformed non-JSON message: %s", consumer_name, type(e).__name__)
+            return {"status": "REJECTED_MALFORMED", "error": f"Invalid JSON: {type(e).__name__}"}
 
         # 2. Validate Standard Message Schema
         try:
             message = StandardBankingMessage(**body_dict)
         except Exception as e:
-            logger.error("Consumer '%s' rejected message schema violation: %s", consumer_name, str(e))
-            return {"status": "REJECTED_SCHEMA_VIOLATION", "error": f"Schema violation: {str(e)}"}
+            logger.error("Consumer '%s' rejected message schema violation: %s", consumer_name, type(e).__name__)
+            return {"status": "REJECTED_SCHEMA_VIOLATION", "error": f"Schema violation: {type(e).__name__}"}
 
         # 3. Duplicate Protection (Idempotency)
         is_dup, processed_record = DuplicateProtectionService.record_received_message(
@@ -93,61 +96,16 @@ class MessageConsumer:
             )
             return {"status": "PROCESSED", "message_id": message.message_id}
         except Exception as e:
-            logger.error("Handler error processing message '%s' on '%s': %s", message.message_id, consumer_name, str(e))
+            logger.error("Handler error processing message '%s' on '%s': %s", message.message_id, consumer_name, type(e).__name__)
             db.rollback()
             retried = RetryPolicyService.handle_failure(
                 db=db,
                 message=message,
                 consumer_name=consumer_name,
-                error_message=str(e),
+                error_message=type(e).__name__,
             )
             return {
                 "status": "RETRIED" if retried else "DEAD_LETTER",
                 "message_id": message.message_id,
-                "error": str(e),
+                "error": type(e).__name__,
             }
-
-    @staticmethod
-    def consume_batch(
-        queue_name: str,
-        consumer_name: str,
-        handler: Callable[[Session, StandardBankingMessage], Any],
-        max_messages: int = 10,
-        channel: Optional[BlockingChannel] = None,
-    ) -> List[Dict[str, Any]]:
-        """
-        Polls up to max_messages from a queue, processes each with manual ack,
-        and safely closes or returns channel.
-        """
-        ch = channel or connection_manager.get_sync_channel()
-        results = []
-
-        for _ in range(max_messages):
-            method_frame, header_frame, body = ch.basic_get(queue=queue_name, auto_ack=False)
-            if method_frame is None:
-                # Queue is currently empty
-                break
-
-            delivery_tag = method_frame.delivery_tag
-            db: Session = SessionLocal()
-            try:
-                res = MessageConsumer.process_raw_message(
-                    db=db,
-                    body_bytes=body,
-                    consumer_name=consumer_name,
-                    handler=handler,
-                )
-                results.append(res)
-                # Manually acknowledge the message only after processing & persistence
-                if res["status"].startswith("REJECTED"):
-                    ch.basic_nack(delivery_tag=delivery_tag, requeue=False)
-                else:
-                    ch.basic_ack(delivery_tag=delivery_tag)
-            except Exception as e:
-                logger.error("Fatal consumer error on '%s': %s. Nacking message.", queue_name, str(e))
-                # Preserve work if the database or broker failed before a durable result.
-                ch.basic_nack(delivery_tag=delivery_tag, requeue=True)
-            finally:
-                db.close()
-
-        return results

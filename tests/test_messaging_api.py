@@ -181,10 +181,7 @@ def test_dead_letter_list_and_retry_endpoint(client: TestClient, db_session: Ses
 
     # 2. Retry dead letter
     resp_retry = client.post(f"/api/bank/messaging/retry/{msg_id}", headers=headers)
-    assert resp_retry.status_code == 200
-    retry_data = resp_retry.json()
-    assert retry_data["status"] == "RE_QUEUED"
-    assert retry_data["message_id"] == msg_id
+    assert resp_retry.status_code == 409
 
 
 def test_agent_communication_metrics_endpoint(client: TestClient, bank_employee_auth):

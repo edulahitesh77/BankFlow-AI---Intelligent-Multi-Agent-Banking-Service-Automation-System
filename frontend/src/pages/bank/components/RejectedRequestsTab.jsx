@@ -39,7 +39,7 @@ export const RejectedRequestsTab = ({ onSelectRequest }) => {
           </div>
           <h2 className="text-xl font-bold text-white">Rejected Customer Banking Requests</h2>
           <p className="text-xs text-slate-400 mt-1 max-w-xl">
-            Immutable log of requests terminated due to compliance failure, fraud thresholds, or customer non-responsiveness.
+            Log of requests terminated due to compliance failure, fraud thresholds, or customer non-responsiveness.
             Rejections cannot be silently converted to approved requests.
           </p>
         </div>

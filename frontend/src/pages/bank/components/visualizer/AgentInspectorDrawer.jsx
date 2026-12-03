@@ -89,7 +89,7 @@ export const AgentInspectorDrawer = ({ agent, onClose, onSelectRequest }) => {
             </div>
             <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-850">
               <span className="text-[10px] text-slate-400 block font-semibold uppercase">Health</span>
-              <span className="text-emerald-400 font-medium">{health_status || 'HEALTHY'}</span>
+              <span className="text-emerald-400 font-medium">{health_status || 'UNKNOWN'}</span>
             </div>
           </div>
         </div>
@@ -114,7 +114,7 @@ export const AgentInspectorDrawer = ({ agent, onClose, onSelectRequest }) => {
             </div>
           ) : (
             <div className="p-3 rounded-xl bg-slate-950/40 border border-slate-850 text-center text-xs text-slate-400 italic">
-              Currently idle on standby. Ready to accept incoming tasks.
+              No task reported by this agent.
             </div>
           )}
           <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1">

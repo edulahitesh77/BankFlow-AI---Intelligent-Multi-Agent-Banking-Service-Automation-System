@@ -25,7 +25,7 @@ BRANCH_METADATA = [
         "branch_name": "Bengaluru",
         "location": "Bengaluru, Karnataka",
         "branch_status": "ACTIVE",
-        "api_endpoint": "http://localhost:8000/api/branches/BLR001",
+        "api_endpoint": "https://blr001:8443/confirm",
         "database_name": "bankflow_ai_blr",
     },
     {
@@ -33,7 +33,7 @@ BRANCH_METADATA = [
         "branch_name": "Chennai",
         "location": "Chennai, Tamil Nadu",
         "branch_status": "ACTIVE",
-        "api_endpoint": "http://localhost:8000/api/branches/CHE001",
+        "api_endpoint": "https://che001:8443/confirm",
         "database_name": "bankflow_ai_che",
     },
     {
@@ -41,7 +41,7 @@ BRANCH_METADATA = [
         "branch_name": "Hyderabad",
         "location": "Hyderabad, Telangana",
         "branch_status": "ACTIVE",
-        "api_endpoint": "http://localhost:8000/api/branches/HYD001",
+        "api_endpoint": "https://hyd001:8443/confirm",
         "database_name": "bankflow_ai_hyd",
     },
 ]
@@ -167,7 +167,7 @@ def seed_all_branches(is_test: bool = False):
 
         except Exception as e:
             session.rollback()
-            logger.error("Error seeding branch '%s': %s", b_id, str(e))
+            logger.error("Error seeding branch '%s': %s", b_id, type(e).__name__)
             raise
         finally:
             session.close()

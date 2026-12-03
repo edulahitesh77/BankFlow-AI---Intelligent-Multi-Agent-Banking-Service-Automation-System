@@ -17,7 +17,6 @@ if BACKEND_DIR not in sys.path:
 from app.messaging.message_schema import (
     StandardBankingMessage,
     BankingEventType,
-    FORBIDDEN_SENSITIVE_KEYS,
 )
 
 
@@ -29,7 +28,7 @@ def test_valid_banking_message_accepted():
         sender_agent_id="AGT-INTAKE-01",
         receiver_agent_id="RequestAgentPool",
         event_type=BankingEventType.REQUEST_CLASSIFIED,
-        payload={"service_type": "CHEQUE_BOOK", "leaves": 50},
+        payload={"service_type": "CHEQUE_BOOK"},
         reason_code="VALID_INPUT",
     )
 
@@ -38,7 +37,7 @@ def test_valid_banking_message_accepted():
     assert msg.request_id == "BFA-REQ-2026-00001"
     assert msg.request_version == 1
     assert msg.event_type == BankingEventType.REQUEST_CLASSIFIED
-    assert msg.payload["leaves"] == 50
+    assert msg.payload == {"service_type": "CHEQUE_BOOK"}
     assert msg.reason_code == "VALID_INPUT"
 
     # Test serialization
@@ -92,7 +91,14 @@ def test_negative_request_version_rejected():
 
 def test_forbidden_sensitive_credentials_rejected_in_payload():
     """Verify that payloads containing sensitive authentication information are strictly rejected."""
-    for sensitive_key in ["password", "password_hash", "token", "access_token", "jwt", "secret"]:
+    for sensitive_key in [
+        "password",
+        "password_hash",
+        "token",
+        "access_token",
+        "jwt",
+        "secret",
+    ]:
         with pytest.raises(ValidationError) as excinfo:
             StandardBankingMessage(
                 request_id="BFA-REQ-2026-00001",
@@ -101,4 +107,5 @@ def test_forbidden_sensitive_credentials_rejected_in_payload():
                 event_type=BankingEventType.REQUEST_CREATED,
                 payload={"user_id": 10, sensitive_key: "leaked_secret_val"},
             )
-        assert f"Forbidden sensitive credential field '{sensitive_key}'" in str(excinfo.value)
+        assert "Forbidden event payload" in str(excinfo.value)
+        assert "leaked_secret_val" not in str(excinfo.value)

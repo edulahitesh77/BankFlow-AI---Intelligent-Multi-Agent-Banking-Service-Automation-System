@@ -89,7 +89,7 @@ def test_max_retries_exceeded_routes_to_dead_letter(db_session: Session):
     assert msg.message_id in msg_ids
 
 
-def test_authorized_dead_letter_replay(db_session: Session):
+def test_unsigned_legacy_replay_rejected(db_session: Session):
     """Verify authorized staff can replay a dead-letter message with fresh retry budget."""
     declare_queues_and_bindings()
 
@@ -109,16 +109,7 @@ def test_authorized_dead_letter_replay(db_session: Session):
         error_message="Fatal network partition",
     )
 
-    # Authorized officer initiates replay
-    replay_res = DeadLetterService.retry_dead_letter_message(
-        db=db_session,
-        message_id=msg.message_id,
-        authorized_officer="officer_alexander",
-    )
-
-    assert replay_res["status"] == "RE_QUEUED"
-    assert replay_res["retried_by"] == "officer_alexander"
-
-    # Status updated in database
-    rec = db_session.query(ProcessedMessage).filter(ProcessedMessage.message_id == msg.message_id).first()
-    assert rec.processing_status == "RETRIED"
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as exc:
+        DeadLetterService.retry_dead_letter_message(db_session,msg.message_id,"officer_alexander")
+    assert exc.value.status_code == 409

@@ -373,6 +373,11 @@ def test_human_review_workflow_approval(client: TestClient, db_session: Session)
         "decision": "REVIEW_COMPLETED",
         "internal_note": "Identity documents verified against branch records. Approved for dispatch.",
     }
+    assert client.post(f"/api/bank/requests/{req.request_id}/review", json=review_payload,
+        headers={"Authorization": f"Bearer {emp_token}"}).status_code == 403
+    emp.user.role=UserRole.SUPERVISOR
+    db_session.commit()
+    emp_token=create_access_token(emp.user_id,emp.user.role.value,emp.user.username)
     rev_resp = client.post(
         f"/api/bank/requests/{req.request_id}/review",
         json=review_payload,
@@ -381,7 +386,7 @@ def test_human_review_workflow_approval(client: TestClient, db_session: Session)
     assert rev_resp.status_code == 200
     data = rev_resp.json()
     assert data["review_required"] is False
-    assert data["request_status"] == "VERIFIED"
+    assert data["request_status"] == "CLASSIFIED"
     assert len(data["reviews"]) >= 1
     assert data["reviews"][0]["review_decision"] == "REVIEW_COMPLETED"
     assert data["reviews"][0]["employee_code"] == emp.employee_code
@@ -424,6 +429,7 @@ def test_human_review_workflow_rejection(client: TestClient, db_session: Session
     )
     assert notif is not None
     assert "Request Not Approved" in notif.notification_title
+    assert review_payload["internal_note"] not in notif.notification_message
 
 
 def test_human_review_escalation(client: TestClient, db_session: Session):

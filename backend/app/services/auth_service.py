@@ -56,6 +56,13 @@ class AuthService:
                 detail=msg,
             )
 
+        if data.username.lower() in (
+            "sim_customer_01",
+            "eval_customer",
+            "classroom-a",
+            "classroom-b",
+        ):
+            raise HTTPException(400, "Username reserved for synthetic workloads")
         # Check existing username
         if db.query(User).filter(User.username == data.username).first():
             raise HTTPException(
@@ -171,7 +178,13 @@ class AuthService:
 
         # Validate existence, role, and password
         auth_valid = False
-        if user and user.role == UserRole.CUSTOMER and user.password_hash:
+        if (
+            user
+            and user.role == UserRole.CUSTOMER
+            and user.password_hash
+            and user.username.lower()
+            not in ("sim_customer_01", "eval_customer", "classroom-a", "classroom-b")
+        ):
             auth_valid = verify_password(data.password, user.password_hash)
 
         if not auth_valid:
@@ -183,8 +196,8 @@ class AuthService:
                 user_id=user.id if user else None,
                 outcome="FAILED",
                 entity_type="AUTH",
-                entity_id=data.username_or_email,
-                description=f"Failed customer login attempt for '{data.username_or_email}' from IP {client_ip}",
+                entity_id=str(user.id) if user else "UNKNOWN",
+                description=f"Failed customer login attempt from IP {client_ip}",
                 source_ip=client_ip,
                 auto_commit=True,
             )
@@ -268,7 +281,8 @@ class AuthService:
         auth_valid = False
         if (
             user
-            and user.role in (UserRole.BANK_EMPLOYEE, UserRole.SUPERVISOR, UserRole.ADMINISTRATOR)
+            and user.role
+            in (UserRole.BANK_EMPLOYEE, UserRole.SUPERVISOR, UserRole.ADMINISTRATOR)
             and user.password_hash
         ):
             auth_valid = verify_password(data.password, user.password_hash)
@@ -281,8 +295,8 @@ class AuthService:
                 user_id=user.id if user else None,
                 outcome="FAILED",
                 entity_type="AUTH",
-                entity_id=data.employee_id_or_username,
-                description=f"Failed bank employee login attempt for '{data.employee_id_or_username}' from IP {client_ip}",
+                entity_id=str(user.id) if user else "UNKNOWN",
+                description=f"Failed bank employee login attempt from IP {client_ip}",
                 source_ip=client_ip,
                 auto_commit=True,
             )
@@ -322,7 +336,9 @@ class AuthService:
         return user, employee, token, settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
 
     @staticmethod
-    def logout(token: Optional[str], user: Optional[User], client_ip: str, db: Session) -> None:
+    def logout(
+        token: Optional[str], user: Optional[User], client_ip: str, db: Session
+    ) -> None:
         """
         Revoke active token and record logout event in audit logs.
         """

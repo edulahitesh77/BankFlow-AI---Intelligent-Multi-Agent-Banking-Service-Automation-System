@@ -87,7 +87,7 @@ class CreateServiceRequest(BaseModel):
     """Unified request submission schema."""
     service_type: ServiceType
     account_id: Optional[int] = None
-    priority: str = Field("MEDIUM", description="LOW, MEDIUM, HIGH, CRITICAL")
+    priority: str = Field("MEDIUM", pattern="^(LOW|MEDIUM|HIGH|CRITICAL|URGENT)$")
     payload: Dict[str, Any] = Field(..., description="Service-specific form parameters")
 
 

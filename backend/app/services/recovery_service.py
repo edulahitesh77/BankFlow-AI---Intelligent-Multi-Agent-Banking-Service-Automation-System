@@ -93,6 +93,8 @@ class AgentRecoveryService:
         recovered_tasks = 0
 
         for agt in agents:
+            if agt.agent_code.startswith("L."):
+                continue
             # Skip if agent is paused by administrator
             if agt.is_paused:
                 continue
@@ -167,6 +169,9 @@ class AgentRecoveryService:
             .with_for_update()
             .first()
         )
+        if req and req.execution_mode != "SIM":
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use the live supervisor for this request")
         if not req:
             return {"status": "NOT_FOUND", "message": f"Request '{request_id_or_code}' not found"}
 
@@ -183,6 +188,10 @@ class AgentRecoveryService:
             old_agent = db.query(Agent).filter(Agent.agent_code == failed_agent_code).first()
         elif req.assigned_agent_id:
             old_agent = db.query(Agent).filter(Agent.id == req.assigned_agent_id).first()
+
+        if old_agent and old_agent.agent_code.startswith("L."):
+            from fastapi import HTTPException
+            raise HTTPException(409,"No live agent can own a Mesa task")
 
         # 3. Check retry policy eligibility
         if not RecoveryRetryService.can_retry_request(req, error_details):
@@ -244,6 +253,7 @@ class AgentRecoveryService:
         eligible_agent = (
             db.query(Agent)
             .filter(
+                ~Agent.agent_code.startswith("L."),
                 Agent.agent_type == AgentType.REQUEST,
                 Agent.availability_status == "AVAILABLE",
                 Agent.processing_status == "IDLE",
@@ -292,13 +302,7 @@ class AgentRecoveryService:
                     receiver_agent_id=eligible_agent.agent_code,
                     event_type=BankingEventType.SUPERVISOR_ALERT,
                     reason_code="REQUEST_REASSIGNED_AFTER_FAILURE",
-                    payload={
-                        "previous_agent": old_agent.agent_code if old_agent else None,
-                        "new_agent": eligible_agent.agent_code,
-                        "retry_count": req.retry_count,
-                        "assignment_version": req.assignment_version,
-                        "failure_type": failure_type_val,
-                    },
+                    payload={},
                 )
                 MessagePublisher.publish_event(
                     db=db,
@@ -359,6 +363,9 @@ class AgentRecoveryService:
         Manually re-triggers recovery on an eligible failed or human-review task.
         """
         req = db.query(Request).filter(Request.request_id == request_id).first()
+        if req and req.execution_mode != "SIM":
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use the live supervisor for this request")
         if not req:
             return {"success": False, "message": f"Request '{request_id}' not found"}
 
@@ -398,11 +405,14 @@ class AgentRecoveryService:
         Manually reassigns a service request to a specific healthy agent.
         """
         req = db.query(Request).filter(Request.request_id == request_id).with_for_update().first()
+        if req and req.execution_mode != "SIM":
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use the live supervisor for this request")
         if not req:
             return {"success": False, "message": f"Request '{request_id}' not found"}
 
         target_agent = db.query(Agent).filter(Agent.agent_code == target_agent_code).first()
-        if not target_agent:
+        if not target_agent or target_agent.agent_code.startswith("L."):
             return {"success": False, "message": f"Target agent '{target_agent_code}' not found"}
 
         if target_agent.is_paused or target_agent.health_status == AgentHealthStatus.FAILED.value:
@@ -453,6 +463,9 @@ class AgentRecoveryService:
         Resets an agent's status back to HEALTHY and AVAILABLE.
         """
         agent = db.query(Agent).filter(Agent.agent_code == agent_code).first()
+        if agent and agent.agent_code.startswith("L."):
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use isolated live recovery controls")
         if not agent:
             return {"success": False, "message": f"Agent '{agent_code}' not found"}
 
@@ -486,6 +499,9 @@ class AgentRecoveryService:
         Pauses or resumes an agent worker.
         """
         agent = db.query(Agent).filter(Agent.agent_code == agent_code).first()
+        if agent and agent.agent_code.startswith("L."):
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use isolated live recovery controls")
         if not agent:
             return {"success": False, "message": f"Agent '{agent_code}' not found"}
 

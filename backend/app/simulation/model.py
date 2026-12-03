@@ -79,13 +79,6 @@ class BankingSimulationModel(mesa.Model):
         # 6. Supervisor Agent
         self.supervisor_agent = SupervisorAgent(self, agent_code="AGT-SUPERVISOR-01")
 
-        # Ensure RabbitMQ topology is initialized if broker is accessible
-        try:
-            from app.messaging.queues import declare_queues_and_bindings
-            declare_queues_and_bindings()
-        except Exception as e:
-            logger.debug("RabbitMQ topology setup deferred: %s", str(e))
-
         # Execution telemetry
         self.tick_history: List[Dict[str, Any]] = []
 
@@ -126,7 +119,7 @@ class BankingSimulationModel(mesa.Model):
         # Snapshot IDs at tick start to enforce staged discrete advancement across ticks
         new_ids = [
             r[0]
-            for r in db.query(Request.id)
+            for r in db.query(Request.id).filter(Request.execution_mode == "SIM")
             .filter(Request.request_status == RequestStatus.NEW)
             .order_by(Request.created_at)
             .limit(self.config.synthetic_batch_size)
@@ -134,20 +127,20 @@ class BankingSimulationModel(mesa.Model):
         ]
         classified_ids = [
             r[0]
-            for r in db.query(Request.id)
+            for r in db.query(Request.id).filter(Request.execution_mode == "SIM")
             .filter(Request.request_status == RequestStatus.CLASSIFIED)
             .order_by(Request.created_at)
             .all()
         ]
         queued_ids = [
             r[0]
-            for r in db.query(Request.id)
+            for r in db.query(Request.id).filter(Request.execution_mode == "SIM")
             .filter(Request.request_status == RequestStatus.QUEUED)
             .all()
         ]
         verified_ids = [
             r[0]
-            for r in db.query(Request.id)
+            for r in db.query(Request.id).filter(Request.execution_mode == "SIM")
             .filter(Request.request_status == RequestStatus.VERIFIED)
             .all()
         ]

@@ -36,10 +36,14 @@ class SupervisorAgent(BaseBankingAgent):
         Gathers operational telemetry from the simulation model and agent pool.
         """
         request_agents = [
-            a for a in self.model.agents if getattr(a, "agent_type", None) == AgentType.REQUEST
+            a
+            for a in self.model.agents
+            if getattr(a, "agent_type", None) == AgentType.REQUEST
         ]
         service_agents = [
-            a for a in self.model.agents if getattr(a, "agent_type", None) == AgentType.SERVICE
+            a
+            for a in self.model.agents
+            if getattr(a, "agent_type", None) == AgentType.SERVICE
         ]
 
         available_request_agents = sum(1 for a in request_agents if a.is_available)
@@ -48,10 +52,24 @@ class SupervisorAgent(BaseBankingAgent):
         available_service_agents = sum(1 for a in service_agents if a.is_available)
         busy_service_agents = sum(1 for a in service_agents if not a.is_available)
 
-        total_completed = sum(getattr(a, "completed_work_count", 0) for a in self.model.agents)
-        healthy_count = sum(1 for a in self.model.agents if getattr(a, "health_status", None) in ("HEALTHY", "IDLE"))
-        unresponsive_count = sum(1 for a in self.model.agents if getattr(a, "health_status", None) == "UNRESPONSIVE")
-        failed_count = sum(1 for a in self.model.agents if getattr(a, "health_status", None) == "FAILED")
+        total_completed = sum(
+            getattr(a, "completed_work_count", 0) for a in self.model.agents
+        )
+        healthy_count = sum(
+            1
+            for a in self.model.agents
+            if getattr(a, "health_status", None) in ("HEALTHY", "IDLE")
+        )
+        unresponsive_count = sum(
+            1
+            for a in self.model.agents
+            if getattr(a, "health_status", None) == "UNRESPONSIVE"
+        )
+        failed_count = sum(
+            1
+            for a in self.model.agents
+            if getattr(a, "health_status", None) == "FAILED"
+        )
 
         return {
             "supervisor_code": self.agent_code,
@@ -93,15 +111,12 @@ class SupervisorAgent(BaseBankingAgent):
             receiver_agent_id="BankStaffOperations",
             event_type=BankingEventType.SUPERVISOR_ALERT,
             reason_code=alert_type,
-            payload={
-                "alert_type": alert_type,
-                "message": message_text,
-                "details": details or {},
-                "emitted_at": datetime.now(timezone.utc).isoformat(),
-            },
+            payload={},
         )
         logger.warning("Supervisor published alert [%s]: %s", alert_type, message_text)
-        return MessagePublisher.publish_event(db=db, message=msg, routing_key="supervisor.alert")
+        return MessagePublisher.publish_event(
+            db=db, message=msg, routing_key="supervisor.alert"
+        )
 
     def monitor_agent_heartbeats(
         self,
@@ -126,7 +141,9 @@ class SupervisorAgent(BaseBankingAgent):
                 if elapsed > stale_threshold_seconds:
                     alert = {
                         "agent_code": agt.agent_code,
-                        "agent_type": agt.agent_type.value if hasattr(agt.agent_type, "value") else str(agt.agent_type),
+                        "agent_type": agt.agent_type.value
+                        if hasattr(agt.agent_type, "value")
+                        else str(agt.agent_type),
                         "elapsed_seconds": round(elapsed, 1),
                         "status": "STALE_HEARTBEAT",
                     }
@@ -145,4 +162,5 @@ class SupervisorAgent(BaseBankingAgent):
         Executes Phase 8 health inspection and automated recovery of abandoned tasks.
         """
         from app.services.recovery_service import AgentRecoveryService
+
         return AgentRecoveryService.inspect_agents_health(db=db, sim_model=self.model)

@@ -12,6 +12,7 @@ from sqlalchemy import desc
 from app.database import get_db
 from app.models.user import User
 from app.models.failure_record import AgentFailure
+from app.live.api import teacher
 from app.auth.dependencies import require_bank_employee, require_supervisor
 from app.schemas.recovery import (
     RecoveryDashboardResponse,
@@ -89,7 +90,7 @@ def list_failures(
 )
 def trigger_health_inspection(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Inspects agent heartbeat freshness and triggers automatic recovery of abandoned tasks."""
     return AgentRecoveryService.inspect_agents_health(db)
@@ -102,7 +103,7 @@ def trigger_health_inspection(
 def manual_retry_task(
     request_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Manually re-triggers automatic recovery and reassignment on an eligible failed task."""
     result = AgentRecoveryService.manual_retry_task(
@@ -126,7 +127,7 @@ def manual_reassign_task(
     request_id: str,
     payload: ManualReassignPayload,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Manually reassigns a service request to a specified healthy agent."""
     result = AgentRecoveryService.manual_reassign_task(
@@ -150,7 +151,7 @@ def manual_reassign_task(
 def reset_agent_health(
     agent_code: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Marks an agent as healthy and available after resolving operational issues."""
     result = AgentRecoveryService.reset_agent_health(
@@ -173,7 +174,7 @@ def reset_agent_health(
 def pause_agent(
     agent_code: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Pauses an agent from accepting new service tasks."""
     return AgentRecoveryService.set_agent_pause_state(
@@ -191,7 +192,7 @@ def pause_agent(
 def resume_agent(
     agent_code: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Resumes a paused agent back to active duty."""
     return AgentRecoveryService.set_agent_pause_state(
@@ -219,7 +220,7 @@ def get_circuit_breaker_status(
     summary="Reset RabbitMQ Circuit Breaker",
 )
 def reset_circuit_breaker(
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Manually resets the dependency circuit breaker back to CLOSED."""
     rabbitmq_circuit_breaker.reset(reason=f"Manual reset by user '{current_user.username}'")
@@ -237,7 +238,7 @@ def reset_circuit_breaker(
 def simulate_agent_crash(
     payload: SimulateCrashPayload,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Forces an agent into FAILED status to test automatic recovery."""
     return FailureSimulationService.simulate_agent_crash(
@@ -254,7 +255,7 @@ def simulate_agent_crash(
 def simulate_missed_heartbeat(
     payload: SimulateHeartbeatPayload,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Sets an agent's heartbeat timestamp in the past to trigger timeout detection."""
     return FailureSimulationService.simulate_missed_heartbeat(
@@ -269,7 +270,7 @@ def simulate_missed_heartbeat(
     summary="Simulate RabbitMQ Outage (Trip Circuit Breaker)",
 )
 def simulate_rabbitmq_outage(
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Trips the circuit breaker into OPEN state to simulate broker unavailability."""
     return FailureSimulationService.simulate_rabbitmq_outage()
@@ -280,7 +281,7 @@ def simulate_rabbitmq_outage(
     summary="Simulate RabbitMQ Restore (Reset Circuit Breaker)",
 )
 def simulate_rabbitmq_restore(
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Resets the circuit breaker into CLOSED state to simulate broker restoration."""
     return FailureSimulationService.simulate_rabbitmq_restore()
@@ -293,7 +294,7 @@ def simulate_rabbitmq_restore(
 def simulate_retry_exhaustion(
     request_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_bank_employee),
+    current_user: User = Depends(teacher),
 ):
     """Rapidly exhausts retry quota for a request to test escalation to HUMAN_REVIEW."""
     return FailureSimulationService.simulate_retry_exhaustion(

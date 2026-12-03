@@ -48,7 +48,7 @@ def register_customer(
         value=token,
         httponly=True,
         samesite="lax",
-        secure=False,  # Set to True in HTTPS production
+        secure=True,  # Set to True in HTTPS production
         max_age=3600,
     )
 
@@ -85,7 +85,7 @@ def customer_login(
         value=token,
         httponly=True,
         samesite="lax",
-        secure=False,
+        secure=True,
         max_age=expires_in,
     )
 
@@ -122,7 +122,7 @@ def bank_login(
         value=token,
         httponly=True,
         samesite="lax",
-        secure=False,
+        secure=True,
         max_age=expires_in,
     )
 

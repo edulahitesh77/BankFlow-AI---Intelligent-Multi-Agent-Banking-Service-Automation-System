@@ -40,6 +40,10 @@ namespace BankFlowAI.Data
     [Serializable]
     public class SimulationEvent
     {
+        public bool encrypted;
+        public string delivery_status;
+        public string correlation_id;
+        public string branch;
         public string event_id;
         public int tick;
         public string timestamp;
@@ -108,6 +112,9 @@ namespace BankFlowAI.Data
     [Serializable]
     public class FederationEventData
     {
+        public int tick = -1;
+        public bool confirmed;
+        public bool reached_destination;
         public string federation_event_id;
         public string source_branch_id;
         public string destination_branch_id;
@@ -146,9 +153,9 @@ namespace BankFlowAI.Data
                 error = "Missing schema_version.";
                 return false;
             }
-            if (schema_version != "1.0.0")
+            if (schema_version != "1.0.0" && schema_version != "1.1.0")
             {
-                error = $"Unsupported schema version '{schema_version}'. Expected '1.0.0'.";
+                error = $"Unsupported schema version '{schema_version}'. Expected '1.0.0' or '1.1.0'.";
                 return false;
             }
             if (snapshots == null || snapshots.Count == 0)

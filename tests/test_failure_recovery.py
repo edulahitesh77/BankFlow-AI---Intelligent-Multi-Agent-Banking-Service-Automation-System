@@ -476,7 +476,7 @@ def test_duplicate_message_idempotency_does_not_duplicate_recovery(db_session: S
         sender_agent_id="AGT-CUST-SIM-01",
         receiver_agent_id="AGT-INTAKE-01",
         event_type=BankingEventType.REQUEST_CREATED,
-        payload={"service": "CHEQUE_BOOK"},
+        payload={"service_type": "CHEQUE_BOOK"},
     )
 
     is_dup1, _ = DuplicateProtectionService.record_received_message(

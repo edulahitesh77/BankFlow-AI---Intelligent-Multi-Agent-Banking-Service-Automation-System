@@ -1,101 +1,208 @@
-"""Continuous RabbitMQ worker using the existing Mesa agents and message consumer."""
+"""Registered AMQPS consumers. Inbox identity is (message_id, recipient)."""
 
+import hashlib
+import json
 import logging
+import signal
+import threading
 import time
+from pathlib import Path
 
-from app.messaging.consumer import MessageConsumer
-from app.messaging.message_schema import BankingEventType
-from app.messaging.queues import declare_queues_and_bindings
-from app.messaging.routing import (
-    QUEUE_INTAKE, QUEUE_REQUEST_AGENT, QUEUE_VERIFICATION,
-    QUEUE_SERVICE, QUEUE_SUPERVISOR, QUEUE_NOTIFICATION,
-)
-from app.models.request import Request, RequestStatus
+from sqlalchemy import text
+from app.config import settings
 from app.database import SessionLocal
-from app.simulation.model import BankingSimulationModel
+from app.messaging.connection import connection_manager
+from app.live.protocol import GROUPS, POOL, Rejected, ring, unseal
+from app.live.pipeline import Capacity, handle, register, heartbeat
+from app.live.dispatch import state, tls_version
 
 logger = logging.getLogger(__name__)
 
 
-def run() -> None:
-    model = BankingSimulationModel()
-    queues = (
-        QUEUE_INTAKE, QUEUE_REQUEST_AGENT, QUEUE_VERIFICATION,
-        QUEUE_SERVICE, QUEUE_SUPERVISOR, QUEUE_NOTIFICATION,
+def receive(db, raw, group):
+    fingerprint = hashlib.sha256(raw).hexdigest()
+    row = (
+        db.execute(
+            text(
+                """SELECT * FROM outbox WHERE digest=:d AND recipient=:g FOR UPDATE"""
+            ),
+            dict(d=fingerprint, g=group),
+        )
+        .mappings()
+        .first()
     )
-
-    def handle(db, message):
-        event = message.event_type
-        if event not in (
-            BankingEventType.REQUEST_CREATED,
-            BankingEventType.REQUEST_CLASSIFIED,
-            BankingEventType.REQUEST_ACCEPTED,
-            BankingEventType.VERIFICATION_COMPLETED,
+    params = dict(d=fingerprint, g=group, id=row["id"] if row else None)
+    try:
+        start = time.perf_counter_ns()
+        m = unseal(raw, group, ring(), db)
+        params["elapsed"] = (time.perf_counter_ns() - start) / 1000
+        if not row or (row["message_id"], row["version"], row["request_id"]) != (
+            m["message_id"],
+            m["version"],
+            m["request_id"],
         ):
-            return
-        request = db.query(Request).filter(Request.request_id == message.request_id).first()
-        if request is None:
-            raise ValueError(f"Request {message.request_id} is not present in PostgreSQL")
-        if event == BankingEventType.REQUEST_CREATED and request.request_status == RequestStatus.NEW:
-            model.intake_agent.process_request(db, request)
-        elif event == BankingEventType.REQUEST_CLASSIFIED and request.request_status == RequestStatus.CLASSIFIED:
-            agent = model.scheduler.dispatch_request_agent(model.request_agent_pool, request)
-            if agent is None:
-                raise RuntimeError("No RequestAgent is available")
-            agent.accept_and_queue_request(db, request)
-        elif event == BankingEventType.REQUEST_ACCEPTED and request.request_status == RequestStatus.QUEUED:
-            model.verification_agent.process_request(db, request)
-            if request.request_status in (RequestStatus.HUMAN_REVIEW, RequestStatus.NEEDS_CORRECTION, RequestStatus.REJECTED_INPUT):
-                for agent in model.request_agent_pool:
-                    if agent.current_request_id == request.request_id:
-                        agent.complete_and_release(db, request, final_status=request.request_status)
-                        break
-        elif event == BankingEventType.VERIFICATION_COMPLETED and request.request_status == RequestStatus.VERIFIED:
-            agent = model.scheduler.dispatch_service_agent(model.service_agent_pool, request.service_type)
-            if agent is None:
-                raise RuntimeError("No matching ServiceAgent is available")
-            agent.execute_service(db, request)
-            for owner in model.request_agent_pool:
-                if owner.current_request_id == request.request_id:
-                    owner.complete_and_release(db, request, final_status=request.request_status)
-                    break
+            raise Rejected("UNCOMMITTED_EVENT")
+        if row["status"] != "DELIVERED":
+            # Includes a duplicate racing a scheduled retry or interrupted publish.
+            params["outcome"] = "DUPLICATE"
+            db.execute(
+                text("UPDATE outbox SET duplicates=duplicates+1 WHERE id=:id"), params
+            )
+        else:
+            db.info["rules"] = ["Signature, GCM and event policy", "Committed delivery"]
+            with db.begin_nested():
+                actor, result = handle(db, m, row["retries"])
+                if row["result"] or row["retries"]:
+                    db.execute(
+                        text("""UPDATE agent_failures SET recovery_status='RECOVERED',
+                        recovered_at=clock_timestamp()
+                        WHERE failure_type='REPEATED_PROCESSING_FAILURE'
+                        AND error_details=:tag AND recovered_at IS NULL"""),
+                        dict(tag=f"Delivery {row['id']}"),
+                    )
+                db.flush()
+            params.update(
+                actor=actor, outcome=result, rules=json.dumps(db.info["rules"])
+            )
+            db.execute(
+                text("""UPDATE outbox SET status='PROCESSED',actor=:actor,result=:outcome,
+                processed=clock_timestamp(),rules=:rules,decrypt_us=:elapsed WHERE id=:id"""),
+                params,
+            )
+    except Rejected as exc:
+        params["outcome"] = str(exc)
+        if row and row["status"] == "DELIVERED":
+            db.execute(
+                text("""UPDATE outbox SET status='REJECTED',result=:outcome,dlq=true,
+                published=NULL,processed=clock_timestamp() WHERE id=:id"""),
+                params,
+            )
+    except Exception as exc:
+        if not row or row["status"] != "DELIVERED":
+            raise
+        capacity = isinstance(exc, Capacity)
+        limit = 30 if capacity else settings.RABBITMQ_MAX_RETRIES
+        dead = row["retries"] >= limit
+        params.update(
+            dead=dead,
+            status="DEAD_LETTER" if dead else "RETRY",
+            outcome="RETRY_LIMIT"
+            if dead
+            else "WAITING_FOR_CAPACITY"
+            if capacity
+            else "TRANSIENT_FAILURE",
+            delay=0
+            if dead
+            else min(8, (0.25 if capacity else 1) * 2 ** min(row["retries"], 6)),
+        )
+        db.execute(
+            text("""UPDATE outbox SET status=:status,result=:outcome,dlq=:dead,
+            retries=retries+1,published=NULL,due=clock_timestamp()+:delay*interval '1 second'
+            WHERE id=:id"""),
+            params,
+        )
+        if not capacity:
+            logger.warning("Delivery %d failed (%s)", row["id"], type(exc).__name__)
+        if dead:
+            from app.models.failure_record import AgentFailure
+            import uuid
 
-    def reconcile_verified() -> bool:
-        """Resume a staff-approved request even if no broker event was emitted by review."""
-        with SessionLocal() as db:
-            request = db.query(Request).filter(Request.request_status == RequestStatus.VERIFIED).with_for_update(skip_locked=True).first()
-            if request is None:
-                return False
-            agent = model.scheduler.dispatch_service_agent(model.service_agent_pool, request.service_type)
-            if agent is None:
-                return False
-            try:
-                agent.execute_service(db, request)
-                db.commit()
-                return True
-            except Exception:
-                db.rollback()
-                raise
+            db.add(
+                AgentFailure(
+                    failure_id=uuid.uuid4().hex,
+                    request_code=row["request_id"],
+                    failure_type="REPEATED_PROCESSING_FAILURE",
+                    error_details=f"Delivery {row['id']}",
+                    recovery_status="ESCALATED_TO_HUMAN",
+                )
+            )
+    # Unknown input is never persisted verbatim, including malformed plaintext.
+    db.execute(
+        text("""INSERT INTO receipts(delivery,digest,recipient,outcome)
+        VALUES (:id,:d,:g,:outcome)"""),
+        params,
+    )
+    return params["id"]
 
-    topology_ready = False
-    while True:
+
+def callback(ch, method, properties, body):
+    try:
+        with SessionLocal.begin() as db:
+            delivery = receive(db, body, method.consumer_tag)
+    except Exception:
+        ch.basic_nack(method.delivery_tag, requeue=True)
+        raise
+    ch.basic_ack(method.delivery_tag)
+    if delivery:
+        with SessionLocal.begin() as db:
+            db.execute(
+                text("""UPDATE outbox SET ack_sent=clock_timestamp() WHERE id=:id
+                AND status IN ('PROCESSED','REJECTED','DEAD_LETTER') AND ack_sent IS NULL"""),
+                dict(id=delivery),
+            )
+
+
+def run():
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    server = None
+    if POOL not in ("MAIN", "TEST"):
+        import uvicorn
+        from app.federation.branch import app
+
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app,
+                host="0.0.0.0",
+                port=8443,
+                access_log=False,
+                ssl_certfile="/tls/cert.pem",
+                ssl_keyfile="/tls/key.pem",
+                log_level="warning",
+            )
+        )
+        threading.Thread(target=server.run, daemon=True).start()
+    beat = 0
+    while not stop.is_set():
         try:
-            if not topology_ready:
-                declare_queues_and_bindings()
-                topology_ready = True
-            handled = 0
-            for queue in queues:
-                results = MessageConsumer.consume_batch(queue, f"worker:{queue}", handle, max_messages=10)
-                handled += len(results)
-            if handled == 0:
-                if not reconcile_verified():
-                    time.sleep(0.5)
-        except Exception:
-            topology_ready = False
-            logger.exception("Worker cycle failed; retrying without dropping queued messages")
-            time.sleep(2)
+            ch = connection_manager.get_sync_channel()
+            with SessionLocal.begin() as db:
+                register(db)
+            ch.basic_qos(prefetch_count=2)
+            for group in GROUPS:
+                ch.basic_consume(
+                    "live." + group, callback, auto_ack=False, consumer_tag=group
+                )
+            report = 0
+            while ch.is_open and not stop.is_set():
+                ch.connection.process_data_events(time_limit=0.5)
+                if time.monotonic() >= report:
+                    queues = {}
+                    for group in (*GROUPS, "dead"):
+                        q = ch.queue_declare("live." + group, passive=True).method
+                        queues[group] = dict(
+                            ready=q.message_count, consumers=q.consumer_count
+                        )
+                    with SessionLocal.begin() as db:
+                        heartbeat(db, beat)
+                        state(db, "worker", dict(tls=tls_version(ch), queues=queues))
+                    if server and beat % 6 == 0:
+                        from app.federation.gateway import reconcile
+
+                        reconcile()
+                    Path("/tmp/ready").touch()
+                    report = time.monotonic() + 5
+                    beat += 1
+            ch.stop_consuming()
+        except Exception as exc:
+            logger.error("Worker reconnecting (%s)", type(exc).__name__)
+            stop.wait(2)
+        finally:
+            connection_manager.close_all()
+    if server:
+        server.should_exit = True
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
     run()

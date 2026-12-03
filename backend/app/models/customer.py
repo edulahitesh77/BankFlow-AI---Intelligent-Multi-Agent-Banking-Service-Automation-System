@@ -3,7 +3,7 @@ BankFlow AI - Customer Model
 Represents customer banking profiles linked to an underlying user identity.
 """
 
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
+from sqlalchemy import Boolean, JSON, Column, Integer, String, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -24,6 +24,9 @@ class Customer(Base):
         nullable=False,
         index=True,
     )
+    identity_ref = Column(String, unique=True)
+    kyc_ok = Column(Boolean, default=False)
+    eligible = Column(JSON, default=list)
     customer_code = Column(String(50), unique=True, index=True, nullable=False)
     full_name = Column(String(120), nullable=False)
     phone = Column(String(30), nullable=True)

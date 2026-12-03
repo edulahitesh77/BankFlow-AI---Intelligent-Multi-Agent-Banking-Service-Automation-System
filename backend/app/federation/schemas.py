@@ -5,22 +5,26 @@ data transfer payloads, and federation telemetry.
 """
 
 from typing import Dict, Any, Optional, List
-from datetime import datetime
 from pydantic import BaseModel, Field
 
 
 class CrossBranchRequest(BaseModel):
     """Payload submitted by a source branch to the Federation Gateway."""
-    source_branch_id: str = Field(..., description="ID of the initiating branch (e.g. BLR001)")
-    destination_branch_id: str = Field(..., description="ID of the target branch (e.g. CHE001)")
-    requested_scope: str = Field(..., description="Requested scope: ACCOUNT_STATUS_CONFIRMATION, CUSTOMER_KYC_VERIFICATION, etc.")
-    request_id: Optional[str] = Field(None, description="Local service request ID triggering the federation query")
-    correlation_id: str = Field(..., description="Unique UUID correlation ID for idempotency and traceability")
-    query_params: Dict[str, Any] = Field(..., description="Query criteria (e.g. synthetic_account_number, customer_code)")
+
+    model_config = {"extra": "forbid", "strict": True}
+    source_branch_id: str = Field(pattern="^[A-Z0-9]{3,10}$")
+    destination_branch_id: str = Field(pattern="^[A-Z0-9]{3,10}$")
+    requested_scope: str = Field(pattern="^[A-Z_]{1,64}$")
+    request_id: str = Field(default="", pattern="^[a-zA-Z0-9_-]{1,50}$")
+    correlation_id: str = Field(pattern="^[a-zA-Z0-9_-]{1,50}$")
+    timestamp: int = 0
+    nonce: str = Field(default="", max_length=32)
+    query_params: Dict[str, Any]
 
 
 class CrossBranchResponse(BaseModel):
     """Restricted response returned by the Federation Gateway to the source branch."""
+
     federation_event_id: str
     correlation_id: str
     source_branch_id: str
@@ -35,6 +39,7 @@ class CrossBranchResponse(BaseModel):
 
 class BranchSummaryResponse(BaseModel):
     """Branch metadata summary for federation monitoring."""
+
     branch_id: str
     branch_name: str
     location: str
@@ -47,6 +52,7 @@ class BranchSummaryResponse(BaseModel):
 
 class FederationStatisticsResponse(BaseModel):
     """Aggregate cross-branch federation telemetry."""
+
     total_branches: int
     active_branches: int
     inactive_branches: int
@@ -59,6 +65,7 @@ class FederationStatisticsResponse(BaseModel):
 
 class FederationEventItem(BaseModel):
     """Individual federation audit event record."""
+
     federation_event_id: str
     source_branch_id: str
     destination_branch_id: str

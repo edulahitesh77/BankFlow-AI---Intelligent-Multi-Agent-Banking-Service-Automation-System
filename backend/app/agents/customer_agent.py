@@ -82,7 +82,9 @@ class CustomerAgent(BaseBankingAgent):
         elif service_type == ServiceType.ACCOUNT_APPLICATION:
             payload = {
                 "applicant_name": "Synthetic Applicant Alpha" if is_valid else "",
-                "email": "applicant.alpha@bankflow.synthetic" if is_valid else "invalid-email",
+                "email": "applicant.alpha@bankflow.synthetic"
+                if is_valid
+                else "invalid-email",
                 "phone": "+1-555-0199",
                 "requested_account_type": "SAVINGS",
                 "monthly_income": 6500.0,
@@ -99,7 +101,9 @@ class CustomerAgent(BaseBankingAgent):
             "is_valid": is_valid,
         }
 
-    def publish_request_created(self, db: Session, request: Request) -> StandardBankingMessage:
+    def publish_request_created(
+        self, db: Session, request: Request
+    ) -> StandardBankingMessage:
         """
         Publishes REQUEST_CREATED event to RabbitMQ when a customer initiates a service request.
         Dispatches in-app confirmation notification to the customer.
@@ -111,10 +115,9 @@ class CustomerAgent(BaseBankingAgent):
             receiver_agent_id="AGT-INTAKE-01",
             event_type=BankingEventType.REQUEST_CREATED,
             payload={
-                "service_type": request.service_type.value if hasattr(request.service_type, "value") else str(request.service_type),
-                "customer_id": request.customer_id,
-                "account_id": request.account_id,
-                "priority": request.priority,
+                "service_type": request.service_type.value
+                if hasattr(request.service_type, "value")
+                else str(request.service_type)
             },
         )
         MessagePublisher.publish_event(db=db, message=msg, new_state="NEW")
@@ -127,16 +130,22 @@ class CustomerAgent(BaseBankingAgent):
         self.submitted_requests.append(request.request_id)
         return msg
 
-    def receive_correction_notification(self, request_id: str, reason: str, instruction: str) -> None:
+    def receive_correction_notification(
+        self, request_id: str, reason: str, instruction: str
+    ) -> None:
         """Stores a correction request received from the intake or verification gate."""
         self.pending_corrections[request_id] = {
             "reason": reason,
             "instruction": instruction,
         }
 
-    def generate_correction_payload(self, request_id: str, service_type: ServiceType, account_id: int = 1) -> Dict[str, Any]:
+    def generate_correction_payload(
+        self, request_id: str, service_type: ServiceType, account_id: int = 1
+    ) -> Dict[str, Any]:
         """Provides a corrected valid payload to resolve a pending correction."""
-        corrected = self.generate_synthetic_request(service_type, is_valid=True, account_id=account_id)
+        corrected = self.generate_synthetic_request(
+            service_type, is_valid=True, account_id=account_id
+        )
         if request_id in self.pending_corrections:
             del self.pending_corrections[request_id]
         return corrected["payload"]

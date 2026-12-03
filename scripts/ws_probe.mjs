@@ -4,7 +4,7 @@ const input = await new Promise((resolve) => {
   process.stdin.on('data', chunk => { data += chunk; });
   process.stdin.on('end', () => resolve(JSON.parse(data)));
 });
-const socket = new WebSocket(`ws://127.0.0.1:${input.port}/ws/agents/monitoring?token=${encodeURIComponent(input.token)}`);
+const socket = new WebSocket(`wss://127.0.0.1:${input.port}/ws/agents/monitoring`, ["bankflow",input.token]);
 const timeout = setTimeout(() => { socket.close(); process.exit(1); }, 10000);
 socket.addEventListener('message', event => {
   try {

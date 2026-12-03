@@ -79,6 +79,8 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    if user.role.value != payload.get("role"):
+        raise HTTPException(401,"Role changed. Sign in again.")
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 class BankingEventType(str, enum.Enum):
     """Vocabulary of permitted multi-agent banking workflow events."""
+
     REQUEST_CREATED = "REQUEST_CREATED"
     REQUEST_CLASSIFIED = "REQUEST_CLASSIFIED"
     REQUEST_ASSIGNED = "REQUEST_ASSIGNED"
@@ -29,23 +30,11 @@ class BankingEventType(str, enum.Enum):
     SUPERVISOR_ALERT = "SUPERVISOR_ALERT"
 
 
-# Sensitive field keys forbidden from message payloads for security compliance
-FORBIDDEN_SENSITIVE_KEYS = {
-    "password",
-    "password_hash",
-    "token",
-    "access_token",
-    "jwt",
-    "authorization",
-    "secret",
-}
-
-
 class StandardBankingMessage(BaseModel):
-    """
-    Authoritative standard message envelope for all multi-agent broker communication.
-    Every message exchanged across RabbitMQ queues must strictly adhere to this schema.
-    """
+    """Minimal local event. Live publication constructs the signed bf1 wire document."""
+
+    model_config = {"extra": "forbid", "hide_input_in_errors": True}
+
     message_id: str = Field(
         default_factory=lambda: str(uuid.uuid4()),
         description="Unique UUID identifying this specific message instance.",
@@ -102,28 +91,26 @@ class StandardBankingMessage(BaseModel):
 
     @field_validator("payload")
     @classmethod
-    def validate_payload_security(cls, v: Dict[str, Any]) -> Dict[str, Any]:
-        """Ensures sensitive authentication data is never transmitted across message broker."""
-        if not isinstance(v, dict):
-            raise ValueError("Message payload must be a JSON object dictionary.")
+    def validate_payload_security(cls, v: Dict[str, Any], info) -> Dict[str, Any]:
+        from app.live.protocol import SERVICES, RULES
 
-        def sanitize(obj: Any) -> Any:
-            if isinstance(obj, dict):
-                clean = {}
-                for k, val in obj.items():
-                    if str(k).lower() in FORBIDDEN_SENSITIVE_KEYS:
-                        raise ValueError(f"Forbidden sensitive credential field '{k}' detected in message payload.")
-                    clean[k] = sanitize(val)
-                return clean
-            elif isinstance(obj, list):
-                return [sanitize(item) for item in obj]
-            return obj
-
-        return sanitize(v)
+        event = info.data.get("event_type")
+        allowed = RULES[event.value][2] if event and event.value in RULES else ()
+        if v and (
+            set(v) != set(allowed)
+            or type(v.get("service_type")) is not str
+            or v["service_type"] not in SERVICES
+        ):
+            raise ValueError("Forbidden event payload")
+        return v
 
     def to_json_dict(self) -> Dict[str, Any]:
         """Serializes message to a JSON-compatible dictionary."""
         data = self.model_dump()
         data["timestamp"] = self.timestamp.isoformat()
-        data["event_type"] = self.event_type.value if hasattr(self.event_type, "value") else str(self.event_type)
+        data["event_type"] = (
+            self.event_type.value
+            if hasattr(self.event_type, "value")
+            else str(self.event_type)
+        )
         return data

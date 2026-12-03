@@ -76,13 +76,7 @@ namespace BankFlowAI.Managers
             var fedEvents = SimulationManager.Instance.activeManifest.federation_events;
             foreach (var fe in fedEvents)
             {
-                // In benchmark replay:
-                // Tick 4: BLR -> CHE
-                // Tick 6: BLR -> HYD
-                // Tick 10: EXT -> BLR (Probe)
-                if ((tick == 4 && fe.source_branch_id == "BLR001" && fe.destination_branch_id == "CHE001") ||
-                    (tick == 6 && fe.source_branch_id == "BLR001" && fe.destination_branch_id == "HYD001") ||
-                    (tick == 10 && fe.authorization_result != "AUTHORIZED"))
+                if (SimulationManager.Instance.activeManifest.schema_version == "1.1.0" && fe.tick == tick)
                 {
                     AnimateFederationExchange(fe);
                 }
@@ -96,12 +90,12 @@ namespace BankFlowAI.Managers
 
             if (lastFederationEventText != null)
             {
-                lastFederationEventText.text = $"[{fe.source_branch_id} -> {fe.destination_branch_id}] {fe.requested_scope}: {fe.authorization_result}";
+                lastFederationEventText.text = $"[{fe.source_branch_id} -> {fe.destination_branch_id}] {fe.requested_scope}: {fe.authorization_result} / confirmed={fe.confirmed}";
             }
 
             if (srcNode != null && destNode != null && gatewayNode != null)
             {
-                StartCoroutine(TraverseGateway(srcNode.position, gatewayNode.position, destNode.position, fe.authorization_result == "AUTHORIZED"));
+                StartCoroutine(TraverseGateway(srcNode.position, gatewayNode.position, destNode.position, fe.reached_destination));
             }
         }
 
@@ -139,6 +133,16 @@ namespace BankFlowAI.Managers
                 }
             }
 
+            foreach (Vector3 target in isAuthorized ? new[] { gatePos, fromPos } : new[] { fromPos })
+            {
+                Vector3 start = packet.transform.position;
+                for (float t = 0; t < dur; t += Time.deltaTime)
+                {
+                    packet.transform.position = Vector3.Lerp(start, target, t / dur);
+                    yield return null;
+                }
+                packet.transform.position = target;
+            }
             Destroy(packet);
         }
 

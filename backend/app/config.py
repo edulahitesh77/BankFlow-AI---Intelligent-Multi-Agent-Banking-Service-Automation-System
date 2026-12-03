@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     DB_HOST: str = "localhost"
     DB_PORT: int = 5432
     DB_USER: str = "postgres"
-    DB_PASSWORD: str = "postgres"
+    DB_PASSWORD: str = ""
     DB_NAME: str = "bankflow_ai"
     TEST_DB_NAME: str = "bankflow_ai_test"
 
@@ -44,21 +44,21 @@ class Settings(BaseSettings):
 
     # Multi-Branch Federation Security (Phase 10)
     FEDERATION_ENABLED: bool = True
-    FEDERATION_GATEWAY_SECRET: str = "bankflow-fed-gateway-root-secret-2026-key"
-    BLR_BRANCH_SECRET: str = "blr_fed_key_2026_secret"
-    CHE_BRANCH_SECRET: str = "che_fed_key_2026_secret"
-    HYD_BRANCH_SECRET: str = "hyd_fed_key_2026_secret"
+    FEDERATION_GATEWAY_SECRET: str = ""
+    BLR_BRANCH_SECRET: str = ""
+    CHE_BRANCH_SECRET: str = ""
+    HYD_BRANCH_SECRET: str = ""
 
     # Sensitive Data Encryption Configuration (AES-256-GCM)
     # Must be 32 bytes (64 hex characters) or a secure passphrase
-    DATA_ENCRYPTION_KEY: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    DATA_ENCRYPTION_KEY: str = ""
 
     # API Security & Request Body Limits
     MAX_REQUEST_BODY_SIZE_BYTES: int = 2 * 1024 * 1024  # 2 MB limit
     ENABLE_SECURITY_HEADERS: bool = True
 
     # JWT Authentication Configuration
-    JWT_SECRET_KEY: str = "bankflow-secure-jwt-secret-key-development-environment-2026-simulation-change-in-prod"
+    JWT_SECRET_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REMEMBER_ME_ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours
@@ -89,9 +89,9 @@ class Settings(BaseSettings):
 
     # RabbitMQ Message Broker Configuration
     RABBITMQ_HOST: str = "127.0.0.1"
-    RABBITMQ_PORT: int = 5672
-    RABBITMQ_USER: str = "guest"
-    RABBITMQ_PASSWORD: str = "guest"
+    RABBITMQ_PORT: int = 5671
+    RABBITMQ_USER: str = ""
+    RABBITMQ_PASSWORD: str = ""
     RABBITMQ_VHOST: str = "/"
     RABBITMQ_URL: Union[str, None] = None
     RABBITMQ_EXCHANGE: str = "bankflow.events"
@@ -190,7 +190,7 @@ class Settings(BaseSettings):
             return self.RABBITMQ_URL
         vhost = self.RABBITMQ_VHOST.lstrip("/")
         vhost_part = f"/{vhost}" if vhost else "/"
-        return f"amqp://{self.RABBITMQ_USER}:{self.RABBITMQ_PASSWORD}@{self.RABBITMQ_HOST}:{self.RABBITMQ_PORT}{vhost_part}"
+        return f"amqps://{self.RABBITMQ_USER}:{self.RABBITMQ_PASSWORD}@{self.RABBITMQ_HOST}:{self.RABBITMQ_PORT}{vhost_part}"
 
     @property
     def safe_rabbitmq_info(self) -> dict:
@@ -219,34 +219,21 @@ def validate_security_config(cfg: Settings = settings) -> List[str]:
     Ensures that production mode does not silently use development secrets.
     """
     warnings: List[str] = []
-    default_dev_jwt = "bankflow-secure-jwt-secret-key-development-environment-2026-simulation-change-in-prod"
-    default_dev_enc = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    secrets = [
+        cfg.JWT_SECRET_KEY,
+        cfg.DATA_ENCRYPTION_KEY,
+        cfg.FEDERATION_GATEWAY_SECRET,
+        cfg.BLR_BRANCH_SECRET,
+        cfg.CHE_BRANCH_SECRET,
+        cfg.HYD_BRANCH_SECRET,
+    ]
+    import re
 
-    if cfg.ENVIRONMENT.lower() == "production":
-        if cfg.JWT_SECRET_KEY == default_dev_jwt:
-            raise ValueError("FATAL: Default development JWT_SECRET_KEY cannot be used in production environment.")
-        if len(cfg.JWT_SECRET_KEY) < 32:
-            raise ValueError("FATAL: JWT_SECRET_KEY must be at least 32 characters in production.")
-        if cfg.DATA_ENCRYPTION_KEY == default_dev_enc:
-            raise ValueError("FATAL: Default development DATA_ENCRYPTION_KEY cannot be used in production environment.")
-        if len(cfg.DATA_ENCRYPTION_KEY) < 32:
-            raise ValueError("FATAL: DATA_ENCRYPTION_KEY must provide at least 256 bits of entropy in production.")
-        if cfg.FEDERATION_GATEWAY_SECRET == "bankflow-fed-gateway-root-secret-2026-key":
-            raise ValueError("FATAL: Default development FEDERATION_GATEWAY_SECRET cannot be used in production environment.")
-        for branch_id, branch_secret in (
-            ("BLR001", cfg.BLR_BRANCH_SECRET),
-            ("CHE001", cfg.CHE_BRANCH_SECRET),
-            ("HYD001", cfg.HYD_BRANCH_SECRET),
-        ):
-            if branch_secret == Settings.model_fields[{"BLR001": "BLR_BRANCH_SECRET", "CHE001": "CHE_BRANCH_SECRET", "HYD001": "HYD_BRANCH_SECRET"}[branch_id]].default:
-                raise ValueError(f"FATAL: Default {branch_id} federation secret cannot be used in production.")
-    else:
-        if cfg.JWT_SECRET_KEY == default_dev_jwt:
-            warnings.append("Using development JWT_SECRET_KEY. Do not deploy to production with this key.")
-        if cfg.DATA_ENCRYPTION_KEY == default_dev_enc:
-            warnings.append("Using development DATA_ENCRYPTION_KEY. Do not deploy to production with this key.")
-        if cfg.FEDERATION_GATEWAY_SECRET == "bankflow-fed-gateway-root-secret-2026-key":
-            warnings.append("Using development FEDERATION_GATEWAY_SECRET. Configure unique gateway secret for production.")
-
-    return warnings
-
+    if any(
+        not re.fullmatch(r"[0-9a-f]{64}", value) or len(set(value)) < 8
+        for value in secrets
+    ) or len(set(secrets)) != len(secrets):
+        raise ValueError("Configure independent random application keys before startup")
+    if len(bytes.fromhex(cfg.DATA_ENCRYPTION_KEY)) != 32:
+        raise ValueError("Database field key must be 256 bits")
+    return []

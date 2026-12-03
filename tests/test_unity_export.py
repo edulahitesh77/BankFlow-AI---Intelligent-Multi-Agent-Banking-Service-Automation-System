@@ -208,7 +208,7 @@ def test_generate_benchmark_replay_data():
     # Verify authoritative metrics
     assert manifest.metrics.total_requests == 12
     assert manifest.metrics.recovered_requests == 1
-    assert manifest.metrics.message_integrity_rate == 100.0
+    assert manifest.metrics.message_integrity_rate == -1
 
 
 def test_atomic_file_write(tmp_path):
@@ -328,7 +328,7 @@ def test_get_manifest_benchmark_endpoint(client: TestClient, bank_employee_auth)
     assert data["total_ticks"] == 15
     assert len(data["snapshots"]) == 15
     assert "metrics" in data
-    assert data["metrics"]["message_integrity_rate"] == 100.0
+    assert data["metrics"]["message_integrity_rate"] == -1
 
 
 def test_get_snapshot_endpoint(client: TestClient, bank_employee_auth):

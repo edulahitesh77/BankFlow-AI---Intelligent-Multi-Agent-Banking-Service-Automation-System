@@ -30,7 +30,7 @@ namespace BankFlowAI.Managers
 
         [Header("Replay Settings")]
         [Tooltip("Path relative to Application.streamingAssetsPath or Assets/Data")]
-        public string replayFileName = "sample_simulation.json";
+        public string replayFileName = "recorded_federation.json";
         public float baseTickDuration = 1.0f; // Seconds per tick at 1x
         public float playbackSpeed = 1.0f; // 0.5x, 1x, 2x, 5x
 
@@ -188,8 +188,30 @@ namespace BankFlowAI.Managers
             OnSpeedChanged?.Invoke(playbackSpeed);
         }
 
+        private System.Collections.Generic.HashSet<string> observed = new System.Collections.Generic.HashSet<string>();
+        public void ApplyLive(SimulationManifest manifest)
+        {
+            if (currentMode != VisualizationMode.LiveMonitoring) return;
+            activeManifest = manifest;
+            totalTicks = manifest.snapshots.Count;
+            OnManifestLoaded?.Invoke(manifest);
+            var next = new System.Collections.Generic.HashSet<string>();
+            foreach (var ev in manifest.events)
+            {
+                string key = ev.event_id + ":" + ev.delivery_status;
+                if (observed.Count > 0 && !observed.Contains(key)) SetTick(ev.tick);
+                next.Add(key);
+            }
+            observed = next;
+            SetTick(totalTicks - 1);
+        }
+
         public void SetMode(VisualizationMode mode)
         {
+            observed.Clear();
+            activeManifest = null;
+            currentSnapshot = null;
+            if (mode == VisualizationMode.RecordedReplay) LoadReplayFile(replayFileName);
             currentMode = mode;
             Pause();
             OnModeChanged?.Invoke(currentMode);

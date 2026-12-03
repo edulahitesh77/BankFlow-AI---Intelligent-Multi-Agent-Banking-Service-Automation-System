@@ -37,7 +37,7 @@ def test_rabbitmq_connection_health():
     health = connection_manager.check_health()
     assert health["connected"] is True
     assert health["status"] == "HEALTHY"
-    assert health["port"] == 5672
+    assert health["port"] == 5671
 
 
 def test_topology_declaration_and_queue_inspection():
@@ -60,46 +60,19 @@ def test_topology_declaration_and_queue_inspection():
     assert all(q["status"] == "ACTIVE" for q in queues)
 
 
-def test_publish_and_consume_with_manual_ack(db_session: Session):
-    """Verify publishing a persistent message and consuming it with manual ack."""
-    declare_queues_and_bindings()
-    try:
-        connection_manager.get_sync_channel().queue_purge(QUEUE_INTAKE)
-    except Exception:
-        pass
-
-    msg = StandardBankingMessage(
-        request_id="REQ-BROKER-TEST-01",
-        request_version=0,
-        sender_agent_id="AGT-CUST-SIM-01",
-        receiver_agent_id="AGT-INTAKE-01",
-        event_type=BankingEventType.REQUEST_CREATED,
-        payload={"service": "CHEQUE_BOOK", "leaves": 25},
-    )
-
-    # 1. Publish to main exchange
-    published_msg = MessagePublisher.publish_event(
-        db=db_session,
-        message=msg,
-        new_state="NEW",
-    )
-    assert published_msg.message_id == msg.message_id
-
-    # 2. Consume from Intake Queue
-    consumed_items = []
-
-    def sample_handler(db, m):
-        consumed_items.append(m)
-
-    results = MessageConsumer.consume_batch(
-        queue_name=QUEUE_INTAKE,
-        consumer_name="AGT-INTAKE-01",
-        handler=sample_handler,
-        max_messages=1,
-    )
-
-    assert len(results) == 1
-    assert results[0]["status"] == "PROCESSED"
-    assert len(consumed_items) == 1
-    assert consumed_items[0].request_id == "REQ-BROKER-TEST-01"
-
+def test_publish_and_consume_with_manual_ack(db_session):
+    """Actual AMQPS, confirms, authenticated ciphertext, manual acknowledgment."""
+    from app.live.protocol import emit,canonical,ring,unseal,INTAKE
+    from app.live.dispatch import tls_version
+    from sqlalchemy import text
+    msg=emit(db_session,None,"AGENT_HEARTBEAT",INTAKE)
+    env=db_session.scalar(text("SELECT envelope FROM outbox WHERE message_id=:m"),{"m":msg["message_id"]})
+    ch=connection_manager.get_sync_channel()
+    assert tls_version(ch).startswith("TLS")
+    queue=ch.queue_declare("",exclusive=True).method.queue
+    ch.basic_publish("",queue,canonical(env),mandatory=True)
+    method,_,raw=ch.basic_get(queue,auto_ack=False)
+    assert b"AGENT_HEARTBEAT" not in raw and msg["message_id"].encode() not in raw
+    assert unseal(raw,"supervisor",ring(),db_session)==msg
+    ch.basic_ack(method.delivery_tag)
+    ch.queue_delete(queue)

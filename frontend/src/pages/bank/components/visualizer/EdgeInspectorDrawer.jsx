@@ -9,7 +9,7 @@ export const EdgeInspectorDrawer = ({ edge, onClose, onSelectRequest }) => {
     label,
     active_event,
     request_id,
-    routing_key = 'bankflow.workflow.direct',
+    routing_key = 'Workflow',
     channel_type = 'RabbitMQ Direct Exchange',
     timestamp,
     is_supervisor_link = false,
@@ -68,13 +68,13 @@ export const EdgeInspectorDrawer = ({ edge, onClose, onSelectRequest }) => {
             </div>
 
             <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950/60 border border-slate-850">
-              <span className="text-slate-400">Routing Key:</span>
+              <span className="text-slate-400">Logical action:</span>
               <span className="font-mono text-cyan-400 text-[11px]">{routing_key}</span>
             </div>
 
             <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950/60 border border-slate-850">
-              <span className="text-slate-400">Protocol Delivery:</span>
-              <span className="text-emerald-400 font-mono font-semibold">AMQP 0-9-1 Reliable</span>
+              <span className="text-slate-400">Evidence Delivery:</span>
+              <span className="text-emerald-400 font-mono font-semibold">Schematic link</span>
             </div>
           </div>
         </div>
@@ -106,7 +106,7 @@ export const EdgeInspectorDrawer = ({ edge, onClose, onSelectRequest }) => {
             <span>Telemetry Recorded:</span>
           </span>
           <span className="font-mono text-slate-200">
-            {timestamp ? new Date(timestamp).toLocaleTimeString() : 'Real-time Connected'}
+            {timestamp ? new Date(timestamp).toLocaleTimeString() : 'No timestamp'}
           </span>
         </div>
       </div>

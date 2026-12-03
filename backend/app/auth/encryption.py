@@ -14,6 +14,7 @@ from app.config import settings
 ENCRYPTION_PREFIX = "enc:v1:"
 NONCE_LENGTH = 12  # 96-bit standard nonce for AES-GCM
 DEFAULT_SENSITIVE_KEYS = [
+    "new_synthetic_address", "applicant_name", "phone", "email", "remarks", "customer_correction_notes",
     "delivery_address",
     "street_address",
     "new_address",

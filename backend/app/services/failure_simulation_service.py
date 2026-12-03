@@ -34,6 +34,9 @@ class FailureSimulationService:
     ) -> Dict[str, Any]:
         """Scenario 1 & 6: Crashes an agent, sets status to FAILED, records failure."""
         agent = db.query(Agent).filter(Agent.agent_code == agent_code).first()
+        if agent and agent.agent_code.startswith("L."):
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use isolated live recovery controls")
         if not agent:
             return {"success": False, "message": f"Agent '{agent_code}' not found"}
 
@@ -71,6 +74,9 @@ class FailureSimulationService:
     ) -> Dict[str, Any]:
         """Scenario 2: Simulates missed heartbeat by setting last_heartbeat_at back in time."""
         agent = db.query(Agent).filter(Agent.agent_code == agent_code).first()
+        if agent and agent.agent_code.startswith("L."):
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use isolated live recovery controls")
         if not agent:
             return {"success": False, "message": f"Agent '{agent_code}' not found"}
 
@@ -112,6 +118,9 @@ class FailureSimulationService:
     ) -> Dict[str, Any]:
         """Scenario 7: Simulates a request timeout exceeding maximum processing window."""
         req = db.query(Request).filter(Request.request_id == request_id).first()
+        if req and req.execution_mode!="SIM":
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use isolated live recovery controls")
         if not req:
             return {"success": False, "message": f"Request '{request_id}' not found"}
 
@@ -132,6 +141,9 @@ class FailureSimulationService:
     ) -> Dict[str, Any]:
         """Scenario 8: Multiple agents attempt to concurrently claim the same request."""
         req = db.query(Request).filter(Request.request_id == request_id).first()
+        if req and req.execution_mode!="SIM":
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use isolated live recovery controls")
         if not req:
             return {"success": False, "message": f"Request '{request_id}' not found"}
 
@@ -169,6 +181,9 @@ class FailureSimulationService:
     ) -> Dict[str, Any]:
         """Scenario 9: Rapidly exhausts max retries to test escalation to HUMAN_REVIEW."""
         req = db.query(Request).filter(Request.request_id == request_id).first()
+        if req and req.execution_mode!="SIM":
+            from fastapi import HTTPException
+            raise HTTPException(409,"Use isolated live recovery controls")
         if not req:
             return {"success": False, "message": f"Request '{request_id}' not found"}
 

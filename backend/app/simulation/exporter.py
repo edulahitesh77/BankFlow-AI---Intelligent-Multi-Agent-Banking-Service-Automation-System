@@ -81,7 +81,7 @@ class SimulationExporter:
     def export_from_db(
         cls,
         db: Session,
-        scenario_name: str = "Live Production State",
+        scenario_name: str = "Recorded database snapshot",
         output_path: Optional[str] = None,
     ) -> SimulationManifestExport:
         """
@@ -157,7 +157,7 @@ class SimulationExporter:
                     new_state=ev.new_state,
                     assignment_version=ev.payload.get("assignment_version", 0) if isinstance(ev.payload, dict) else 0,
                     reason_code=ev.reason_code,
-                    payload=ev.payload if isinstance(ev.payload, dict) else None,
+                    payload=None,
                 )
             )
 
@@ -196,11 +196,11 @@ class SimulationExporter:
             pending_requests=pending_reqs,
             human_review_requests=human_review_reqs,
             recovered_requests=recovered_count,
-            avg_waiting_time_ticks=1.8,
-            avg_completion_time_ticks=4.2,
-            throughput_per_minute=round((completed_reqs / 1.0) * 12.0, 1) if completed_reqs > 0 else 0.0,
+            avg_waiting_time_ticks=-1,
+            avg_completion_time_ticks=-1,
+            throughput_per_minute=-1,
             request_agent_utilization=req_agent_util,
-            message_integrity_rate=100.0,
+            message_integrity_rate=-1,
         )
 
         # 5. Build Snapshot
@@ -221,9 +221,7 @@ class SimulationExporter:
                 branch_name=b.branch_name,
                 location=b.location,
                 status=b.branch_status,
-                active_agents=sum(1 for a in agent_items if "REQUEST" in a.agent_type),
-                pending_requests=pending_reqs,
-                completed_requests=completed_reqs,
+                active_agents=-1, pending_requests=-1, completed_requests=-1,
             )
             for b in branches_raw
         ]
@@ -268,7 +266,7 @@ class SimulationExporter:
     @classmethod
     def generate_benchmark_replay_data(
         cls,
-        scenario_name: str = "Multi-Agent Banking Benchmark Scenario",
+        scenario_name: str = "Illustrative multi-agent replay (scripted fixture)",
         num_requests: int = 12,
         num_request_agents: int = 3,
         output_path: Optional[str] = None,
@@ -715,7 +713,7 @@ class SimulationExporter:
             avg_completion_time_ticks=4.10,
             throughput_per_minute=28.5,
             request_agent_utilization=0.75,
-            message_integrity_rate=100.0,
+            message_integrity_rate=-1,
         )
 
         # Multi-Branch Federation Replay Dataset (Phase 10)

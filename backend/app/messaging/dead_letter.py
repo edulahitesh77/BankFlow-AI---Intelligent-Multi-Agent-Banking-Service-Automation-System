@@ -49,8 +49,8 @@ class DeadLetterService:
                     "retry_count": m.retry_count,
                     "received_at": m.received_at.isoformat() if m.received_at else None,
                     "processed_at": m.processed_at.isoformat() if m.processed_at else None,
-                    "error_message": m.error_message,
-                    "payload_snapshot": m.payload_snapshot,
+                    "error_message": "Historical dead letter",
+                    "payload_snapshot": {},
                 }
                 for m in items
             ],
@@ -66,68 +66,4 @@ class DeadLetterService:
         Safely recovers a dead-letter message and re-queues it into the main exchange
         with a fresh retry budget and supervisory audit trail.
         """
-        record = db.query(ProcessedMessage).filter(ProcessedMessage.message_id == message_id).first()
-        if not record:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Dead letter message with ID '{message_id}' not found.",
-            )
-
-        # Reconstruct standard message
-        event_type_val = record.event_type
-        try:
-            event_type_enum = BankingEventType(event_type_val)
-        except ValueError:
-            event_type_enum = BankingEventType.REQUEST_CREATED
-
-        reconstructed_msg = StandardBankingMessage(
-            message_id=record.message_id,
-            request_id=record.request_id or "UNKNOWN",
-            request_version=0,
-            sender_agent_id=f"RETRY_SUPERVISOR_{authorized_officer}",
-            receiver_agent_id=record.consumer_name,
-            event_type=event_type_enum,
-            timestamp=datetime.now(timezone.utc),
-            payload=record.payload_snapshot or {},
-            reason_code=f"MANUAL_STAFF_RETRY_BY_{authorized_officer}",
-            retry_count=0,  # Reset retry budget
-        )
-
-        # Update status in DB
-        record.processing_status = "RETRIED"
-        record.error_message = f"Manually retried by officer '{authorized_officer}' at {datetime.now(timezone.utc).isoformat()}."
-        db.flush()
-
-        # Record manual attempt
-        attempt = MessageDeliveryAttempt(
-            message_id=message_id,
-            consumer_name=record.consumer_name,
-            attempt_number=record.retry_count + 1,
-            delivery_status="RETRY",
-            error_message=f"Manual retry initiated by officer '{authorized_officer}'.",
-        )
-        db.add(attempt)
-        db.commit()
-
-        # Re-publish to main exchange
-        MessagePublisher.publish_event(
-            db=db,
-            message=reconstructed_msg,
-            exchange=MAIN_EXCHANGE,
-            routing_key=get_routing_key(event_type_enum),
-        )
-
-        logger.info(
-            "Officer '%s' successfully re-queued dead-letter message '%s' into '%s'.",
-            authorized_officer,
-            message_id,
-            MAIN_EXCHANGE,
-        )
-
-        return {
-            "message_id": message_id,
-            "status": "RE_QUEUED",
-            "retried_by": authorized_officer,
-            "routing_key": get_routing_key(event_type_enum),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
+        raise HTTPException(409, "Historical messages cannot prove origin. Use the live recovery panel for encrypted replay.")

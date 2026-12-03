@@ -115,7 +115,7 @@ def get_simulation_manifest(
 ) -> SimulationManifestExport:
     """Retrieve simulation manifest for Unity visualization."""
     if benchmark:
-        return SimulationExporter.generate_benchmark_replay_data(scenario_name=scenario_name)
+        return SimulationExporter.generate_benchmark_replay_data(scenario_name='Scripted illustration: '+scenario_name)
     return SimulationExporter.export_from_db(db, scenario_name=scenario_name)
 
 

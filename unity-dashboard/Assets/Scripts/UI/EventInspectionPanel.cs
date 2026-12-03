@@ -50,6 +50,8 @@ namespace BankFlowAI.UI
             List<string> lines = new List<string>();
             foreach (var ev in matchingEvents)
             {
+                if (!string.IsNullOrEmpty(ev.delivery_status))
+                    lines.Add($"{ev.delivery_status} · {(ev.encrypted ? "encrypted envelope" : "ledger event")} · {ev.correlation_id}");
                 lines.Add($"[Tick {ev.tick:D2}] {ev.event_type}");
                 lines.Add($"   Sender: {ev.sender_agent} -> Receiver: {ev.receiver_agent}");
                 lines.Add($"   State: {ev.previous_state} -> {ev.new_state} (Reason: {ev.reason_code ?? "N/A"})");
@@ -84,6 +86,8 @@ namespace BankFlowAI.UI
 
             foreach (var ev in matchingEvents)
             {
+                if (!string.IsNullOrEmpty(ev.delivery_status))
+                    lines.Add($"{ev.delivery_status} · {(ev.encrypted ? "encrypted envelope" : "ledger event")} · {ev.correlation_id}");
                 lines.Add($"[Tick {ev.tick:D2}] {ev.event_type} (Req: {ev.request_id})");
                 lines.Add($"   Direction: {ev.sender_agent} -> {ev.receiver_agent}");
                 lines.Add($"   Reason: {ev.reason_code ?? "OK"}");

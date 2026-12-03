@@ -125,6 +125,28 @@
     "FederationEventExportItem": {
       "description": "Cross-branch federation event for Unity inter-branch trajectory replay (Phase 10).",
       "properties": {
+        "tick": {
+          "default": -1,
+          "title": "Tick",
+          "type": "integer"
+        },
+        "confirmed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirmed"
+        },
+        "reached_destination": {
+          "default": false,
+          "title": "Reached Destination",
+          "type": "boolean"
+        },
         "federation_event_id": {
           "title": "Federation Event Id",
           "type": "string"
@@ -307,6 +329,47 @@
     "SimulationEventExportItem": {
       "description": "Chronological event exchanged between agents or lifecycle transition.",
       "properties": {
+        "encrypted": {
+          "default": false,
+          "title": "Encrypted",
+          "type": "boolean"
+        },
+        "delivery_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delivery Status"
+        },
+        "correlation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Correlation Id"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch"
+        },
         "event_id": {
           "title": "Event Id",
           "type": "string"
@@ -380,6 +443,7 @@
         "payload": {
           "anyOf": [
             {
+              "additionalProperties": true,
               "type": "object"
             },
             {

@@ -46,9 +46,9 @@ async def lifespan(app: FastAPI):
 
     try:
         declare_queues_and_bindings()
-        logger.info("RabbitMQ messaging topology declared successfully.")
+        logger.info("Broker connection initialized.")
     except Exception as e:
-        logger.warning("RabbitMQ topology startup initialization deferred: %s", str(e))
+        logger.warning("Broker connection deferred (%s)", type(e).__name__)
     yield
     logger.info("Shutting down %s...", settings.APP_NAME)
     connection_manager.close_all()
@@ -84,7 +84,10 @@ def create_application() -> FastAPI:
     async def security_middleware(request: FastAPIRequest, call_next):
         # 1. Enforce payload size limit
         content_length = request.headers.get("content-length")
-        if content_length and int(content_length) > settings.MAX_REQUEST_BODY_SIZE_BYTES:
+        if (
+            content_length
+            and int(content_length) > settings.MAX_REQUEST_BODY_SIZE_BYTES
+        ):
             return JSONResponse(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 content={
@@ -117,15 +120,40 @@ def create_application() -> FastAPI:
     app.include_router(recovery_router)
     app.include_router(federation_router)
     app.include_router(visualizer_router)
+    from app.federation.gateway import internal
+
+    app.include_router(internal)
+    from app.live.api import router as live_router
+
+    app.include_router(live_router)
 
     # Top-level WebSocket monitoring route
     from app.routes.agents import websocket_agent_monitoring
+
     app.add_api_websocket_route("/ws/agents/monitoring", websocket_agent_monitoring)
+
+    from fastapi.exceptions import RequestValidationError
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request, exc):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": [
+                    {"loc": e["loc"], "msg": "Invalid field", "type": e["type"]}
+                    for e in exc.errors()
+                ]
+            },
+        )
 
     # Global Exception Handler
     @app.exception_handler(Exception)
     async def global_exception_handler(request: FastAPIRequest, exc: Exception):
-        logger.error("Unhandled exception processing request %s: %s", request.url.path, str(exc))
+        logger.error(
+            "Unhandled exception processing request %s: %s",
+            request.url.path,
+            type(exc).__name__,
+        )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
@@ -143,4 +171,5 @@ app = create_application()
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)

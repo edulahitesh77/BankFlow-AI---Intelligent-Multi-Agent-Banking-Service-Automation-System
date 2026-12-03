@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "simulation_id": "SIM-BENCHMARK-1795069356",
-  "scenario_name": "Multi-Agent Banking Benchmark Scenario",
+  "scenario_name": "Illustrative multi-agent replay (scripted fixture)",
   "exported_at": "2026-11-19T06:22:36.964993+00:00",
   "total_ticks": 15,
   "total_events": 48,
@@ -16,7 +16,7 @@
     "avg_completion_time_ticks": 4.1,
     "throughput_per_minute": 28.5,
     "request_agent_utilization": 0.75,
-    "message_integrity_rate": 100.0
+    "message_integrity_rate": -1
   },
   "snapshots": [
     {

@@ -36,7 +36,7 @@ def bank_employee_token(db_session: Session) -> str:
             username="vis_test_employee",
             email="vis_emp@bankflow.synthetic",
             password_hash=hash_password("Employee@2026!"),
-            role=UserRole.BANK_EMPLOYEE,
+            role=UserRole.SUPERVISOR,
             is_active=True,
         )
         db_session.add(user)
@@ -117,12 +117,12 @@ def test_security_overview_endpoint(client: TestClient, bank_employee_token: str
     )
     assert resp.status_code == 200
     data = resp.json()
-    assert data["argon2id"]["status"] == "ENFORCED"
+    assert data["argon2id"]["status"] == "VERIFIED ACTIVE"
     assert data["argon2id"]["reversible"] is False
-    assert data["aes_gcm"]["status"] == "ENFORCED"
+    assert data["aes_gcm"]["status"] == "VERIFIED ACTIVE"
     assert data["aes_gcm"]["reversible"] is True
-    assert data["jwt"]["status"] == "ENFORCED"
-    assert data["rbac"]["status"] == "ENFORCED"
+    assert data["jwt"]["status"] == "VERIFIED ACTIVE"
+    assert data["rbac"]["status"] == "VERIFIED ACTIVE"
     assert "recent_audit_logs" in data
 
 
@@ -145,6 +145,7 @@ def test_all_seven_security_scenarios(client: TestClient, bank_employee_token: s
     assert resp.status_code == 200
     data = resp.json()
     assert data["scenario_id"] == scenario_id
+    assert data["passed"]
     assert "checks" in data
     assert len(data["checks"]) >= 3
     assert "reason_code" in data
@@ -160,11 +161,5 @@ def test_simulate_recovery_sequence(client: TestClient, bank_employee_token: str
     )
     assert resp.status_code == 200
     data = resp.json()
-    assert data["failed_agent"] == "AGT-REQ-01"
-    assert data["backup_worker"] == "AGT-REQ-02"
-    assert len(data["steps"]) == 8
-    stages = [s["stage"] for s in data["steps"]]
-    assert "AGENT_FAILURE" in stages
-    assert "SUPERVISOR_DETECTION" in stages
-    assert "ATOMIC_REASSIGNMENT" in stages
-    assert "COMPLETION_CONFIRMED" in stages
+    assert data["run"].startswith("RUN-")
+    # Asynchronous completion and the changed owner are checked by phase11_check.

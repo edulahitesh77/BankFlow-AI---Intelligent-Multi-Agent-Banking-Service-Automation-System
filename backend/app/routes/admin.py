@@ -4,7 +4,14 @@ High-privilege management endpoints accessible only to users with ADMINISTRATOR 
 """
 
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Request as FastAPIRequest
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    status,
+    Query,
+    Request as FastAPIRequest,
+)
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -93,7 +100,11 @@ def update_user_role(
             detail="Administrators cannot demote their own account. Another administrator must make this change.",
         )
 
-    previous_role = target_user.role.value if hasattr(target_user.role, "value") else str(target_user.role)
+    previous_role = (
+        target_user.role.value
+        if hasattr(target_user.role, "value")
+        else str(target_user.role)
+    )
     new_role = payload.role
 
     target_user.role = new_role
@@ -121,7 +132,9 @@ def update_user_role(
         id=target_user.id,
         username=target_user.username,
         email=target_user.email,
-        role=target_user.role.value if hasattr(target_user.role, "value") else str(target_user.role),
+        role=target_user.role.value
+        if hasattr(target_user.role, "value")
+        else str(target_user.role),
         is_active=target_user.is_active,
         created_at=target_user.created_at,
         updated_at=target_user.updated_at,
@@ -139,12 +152,18 @@ def get_security_status(
 ):
     """Returns security configuration and audit health."""
     total_audits = db.query(func.count(AuditLog.id)).scalar() or 0
+    from app.auth.security import login_rate_limiter
+    from app.auth.encryption import get_encryption_key
+    from app.live.api import security
+
+    measured = security(db)
     return SecurityStatusResponse(
-        argon2id_hashing=True,
-        aes_256_gcm_encryption=True,
-        encryption_key_bits=256,
+        argon2id_hashing=measured["argon2id"]["status"] == "VERIFIED ACTIVE",
+        aes_256_gcm_encryption=measured["aes_gcm"]["status"] == "VERIFIED ACTIVE",
+        encryption_key_bits=len(get_encryption_key()) * 8,
         jwt_algorithm=settings.JWT_ALGORITHM,
-        rate_limiter_active=True,
+        rate_limiter_active=login_rate_limiter.max_attempts > 0
+        and login_rate_limiter.window_seconds > 0,
         total_audit_events=total_audits,
         environment=settings.ENVIRONMENT,
     )

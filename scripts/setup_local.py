@@ -14,29 +14,30 @@ def secret() -> str:
 
 def main() -> int:
     if ENV_FILE.exists():
-        print("Existing .env preserved. Check LOCAL_SETUP_MAC.md before changing stored database or encryption credentials.")
+        print(
+            "Existing .env preserved. Check LOCAL_SETUP_MAC.md before changing stored database or encryption credentials."
+        )
         return 0
 
     def available(port: int) -> bool:
         with socket.socket() as listener:
             try:
-                listener.bind(("0.0.0.0", port))
+                listener.bind(("127.0.0.1", port))
                 return True
             except OSError:
                 return False
 
     choices = {
-        "POSTGRES_HOST_PORT": (5432, 55433),
-        "BACKEND_HOST_PORT": (8000, 8001),
-        "FRONTEND_HOST_PORT": (3000, 3001),
-        "RABBITMQ_HOST_PORT": (5672, 5673),
-        "RABBITMQ_MANAGEMENT_HOST_PORT": (15672, 15673),
+        "FRONTEND_HOST_PORT": range(3000, 3010),
+        "RABBITMQ_MANAGEMENT_HOST_PORT": range(15672, 15682),
     }
     ports = {}
     for name, candidates in choices.items():
         chosen = next((port for port in candidates if available(port)), None)
         if chosen is None:
-            raise RuntimeError(f"No free host port for {name}; inspect active listeners and configure .env manually")
+            raise RuntimeError(
+                f"No free host port for {name}; inspect active listeners and configure .env manually"
+            )
         ports[name] = chosen
 
     lines = [
@@ -60,10 +61,15 @@ def main() -> int:
     with ENV_FILE.open("x") as output:
         output.write("\n".join(lines) + "\n")
     ENV_FILE.chmod(0o600)
-    print("Created private .env with stable local secrets and optional demo credentials.")
+    print(
+        "Created private .env with stable local secrets and optional demo credentials."
+    )
     print("Host ports: " + ", ".join(f"{name}={port}" for name, port in ports.items()))
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from secure_config import setup
+
+    main()
+    setup()

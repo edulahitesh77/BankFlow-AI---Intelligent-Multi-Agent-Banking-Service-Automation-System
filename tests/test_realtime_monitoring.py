@@ -244,11 +244,16 @@ def test_websocket_monitoring_authentication_and_streaming(api_client, employee_
             ws.receive_json()
 
     with pytest.raises(Exception):
-        with api_client.websocket_connect(f"/ws/agents/monitoring?token={customer_token}") as ws:
+        with api_client.websocket_connect("/ws/agents/monitoring",subprotocols=["bankflow",customer_token]) as ws:
+            ws.receive_json()
+
+    # A query parameter must never authenticate even with a valid staff token.
+    with pytest.raises(Exception):
+        with api_client.websocket_connect(f"/ws/agents/monitoring?token={employee_token}") as ws:
             ws.receive_json()
 
     # 2. Valid Employee token successfully receives live JSON telemetry
-    with api_client.websocket_connect(f"/ws/agents/monitoring?token={employee_token}") as ws:
+    with api_client.websocket_connect("/ws/agents/monitoring",subprotocols=["bankflow",employee_token]) as ws:
         data = ws.receive_json()
         assert "status_indicator" in data
         assert "metrics" in data

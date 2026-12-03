@@ -34,86 +34,100 @@ class VerificationAgent(BaseBankingAgent):
     ):
         super().__init__(model, agent_code, AgentType.VERIFICATION)
 
-    def verify_request_prerequisites(self, db: Session, request: Request) -> Tuple[bool, Optional[str], RequestStatus]:
+    def verify_request_prerequisites(
+        self, db: Session, request: Request
+    ) -> Tuple[bool, Optional[str], RequestStatus]:
         """
         Validates account existence, customer ownership, and prerequisite rules.
         """
-        payload = request.payload or {}
+        from app.models.customer import Customer
+        from app.live.protocol import POOL
+        from app.auth.encryption import decrypt_payload_fields
 
-        # Check if cross-branch federation is required
-        if getattr(request, "requires_federation", False) and getattr(request, "origin_branch_id", None):
-            try:
-                import uuid
-                from app.federation.gateway import FederationGateway
-                from app.federation.schemas import CrossBranchRequest
-                from app.federation.security import BRANCH_SECRETS
-                src_branch = request.branch_id or "BLR001"
-                api_key = BRANCH_SECRETS.get(src_branch.upper(), "")
-                scope_choice = (
-                    "CUSTOMER_KYC_VERIFICATION"
-                    if request.service_type == ServiceType.ACCOUNT_APPLICATION
-                    else "ACCOUNT_STATUS_CONFIRMATION"
+        payload = decrypt_payload_fields(request.payload) or {}
+        rules = db.info.get("rules", [])
+        rules.append("Active customer")
+        customer = db.get(Customer, request.customer_id)
+        if not customer or not customer.user or not customer.user.is_active:
+            return False, "CUSTOMER_INACTIVE", RequestStatus.REJECTED_INPUT
+        if request.execution_mode == "LIVE" and POOL not in ("MAIN", "TEST"):
+            rules.append("Local identity, KYC and eligibility")
+            if (
+                customer.branch_id != POOL
+                or not customer.kyc_ok
+                or request.service_type.value not in customer.eligible
+            ):
+                return False, "LOCAL_INELIGIBLE", RequestStatus.REJECTED_INPUT
+        if request.service_type != ServiceType.ACCOUNT_APPLICATION:
+            rules.append("Account exists")
+            account = (
+                db.get(Account, request.account_id, with_for_update=True)
+                if request.account_id
+                else None
+            )
+            if account is None:
+                return False, "ACCOUNT_MISSING", RequestStatus.REJECTED_INPUT
+            rules.append("Ownership and account activity")
+            if (
+                (
+                    request.execution_mode == "LIVE"
+                    and POOL not in ("MAIN", "TEST")
+                    and account.branch_id != POOL
                 )
-                query_p = (
-                    {"customer_code": f"CUST-{request.origin_branch_id}-0001", "full_name": "Synthetic Customer"}
-                    if scope_choice == "CUSTOMER_KYC_VERIFICATION"
-                    else {"synthetic_account_number": str(payload.get("account_number") or f"ACC-{request.origin_branch_id}-1001")}
-                )
-                fed_req = CrossBranchRequest(
-                    source_branch_id=src_branch,
-                    destination_branch_id=request.origin_branch_id,
-                    requested_scope=scope_choice,
-                    request_id=request.request_id,
-                    correlation_id=f"CORR-VERIF-{uuid.uuid4().hex[:12].upper()}",
-                    query_params=query_p,
-                )
-                fed_res = FederationGateway.process_cross_branch_request(req=fed_req, api_key=api_key, gateway_db=db)
-                if fed_res.authorization_result != "AUTHORIZED":
-                    return False, "FEDERATION_REJECTED", RequestStatus.REJECTED_INPUT
-                request.federation_status = "FEDERATED_VERIFIED"
-            except Exception as fed_err:
-                logger.warning("Federation check encountered error: %s", str(fed_err))
-
-        # Account Application special handling
-        if request.service_type == ServiceType.ACCOUNT_APPLICATION:
-            # Completeness pre-screening passed; simulated banking requires supervisor concurrence
-            request.review_required = True
-            return True, "ACCOUNT_PRE_SCREENING_REFERRAL", RequestStatus.HUMAN_REVIEW
-
-        # For existing account services, verify account ownership
-        account = None
-        if request.account_id:
-            account = db.query(Account).filter(Account.id == request.account_id).first()
-        elif payload.get("account_number"):
-            account = db.query(Account).filter(
-                Account.synthetic_account_number == str(payload.get("account_number"))
-            ).first()
-
-        # If account is missing or doesn't belong to customer
-        if account:
-            if account.customer_id != request.customer_id:
+                or account.customer_id != request.customer_id
+                or payload.get("account_id", account.id) != account.id
+            ):
                 return False, "ACCOUNT_OWNERSHIP_MISMATCH", RequestStatus.REJECTED_INPUT
             if account.account_status != "ACTIVE":
-                return False, "ACCOUNT_INACTIVE_OR_DORMANT", RequestStatus.NEEDS_CORRECTION
-        else:
-            # Fallback if account wasn't linked directly in simulation
-            pass
+                return (
+                    False,
+                    "ACCOUNT_INACTIVE_OR_DORMANT",
+                    RequestStatus.NEEDS_CORRECTION,
+                )
+        if request.requires_federation or request.origin_branch_id:
+            rules.append("Signed destination confirmation")
+            from app.federation.gateway import verify_request
 
-        # Check for high-risk flags that require human review
-        if request.reason_code == "SECURITY_CARD_REPLACEMENT":
-            request.review_required = True
-            return True, "SECURITY_CARD_REPLACEMENT", RequestStatus.HUMAN_REVIEW
+            request.federation_status = "FAILED"
+            if not verify_request(request, customer, payload):
+                return False, "FEDERATION_NOT_CONFIRMED", RequestStatus.REJECTED_INPUT
+            request.federation_status = "FEDERATED_VERIFIED"
 
-        if request.priority == "URGENT":
+        rules.append("Risk and version-specific approval")
+        reason = None
+        if request.service_type == ServiceType.ACCOUNT_APPLICATION:
+            reason = "ACCOUNT_PRE_SCREENING_REFERRAL"
+        elif str(payload.get("replacement_reason", "")).lower() in (
+            "lost",
+            "stolen",
+            "lost card (simulation only)",
+        ):
+            reason = "SECURITY_CARD_REPLACEMENT"
+        elif request.priority in ("URGENT", "CRITICAL") or request.review_required:
+            reason = (
+                "REVIEW_REQUIRED"
+                if request.review_required
+                else "URGENT_PRIORITY_REVIEW"
+            )
+        if reason and (
+            request.approved_version is None
+            or request.approved_version != request.assignment_version
+        ):
             request.review_required = True
-            return True, "URGENT_PRIORITY_REVIEW", RequestStatus.HUMAN_REVIEW
+            return True, reason, RequestStatus.HUMAN_REVIEW
 
         return True, "PREREQUISITES_VERIFIED", RequestStatus.VERIFIED
 
     def process_request(self, db: Session, request: Request) -> Request:
         """Verifies prerequisites, updates lifecycle state, and publishes RabbitMQ events."""
-        orig_status = request.request_status.value if hasattr(request.request_status, "value") else str(request.request_status)
-        is_verified, reason_code, target_status = self.verify_request_prerequisites(db, request)
+        orig_status = (
+            request.request_status.value
+            if hasattr(request.request_status, "value")
+            else str(request.request_status)
+        )
+        is_verified, reason_code, target_status = self.verify_request_prerequisites(
+            db, request
+        )
 
         transition_request(
             db=db,
@@ -124,7 +138,11 @@ class VerificationAgent(BaseBankingAgent):
             note="Verification check against synthetic account and customer records.",
         )
 
-        target_status_val = target_status.value if hasattr(target_status, "value") else str(target_status)
+        target_status_val = (
+            target_status.value
+            if hasattr(target_status, "value")
+            else str(target_status)
+        )
 
         # --------------------------------------------------------------------
         # Publish Verification Events via RabbitMQ
@@ -138,11 +156,17 @@ class VerificationAgent(BaseBankingAgent):
                 event_type=BankingEventType.VERIFICATION_COMPLETED,
                 reason_code=reason_code,
                 payload={
-                    "service_type": request.service_type.value if hasattr(request.service_type, "value") else str(request.service_type),
-                    "account_verified": True,
+                    "service_type": request.service_type.value
+                    if hasattr(request.service_type, "value")
+                    else str(request.service_type)
                 },
             )
-            MessagePublisher.publish_event(db=db, message=msg, previous_state=orig_status, new_state=target_status_val)
+            MessagePublisher.publish_event(
+                db=db,
+                message=msg,
+                previous_state=orig_status,
+                new_state=target_status_val,
+            )
 
         elif target_status == RequestStatus.HUMAN_REVIEW:
             msg = StandardBankingMessage(
@@ -152,9 +176,14 @@ class VerificationAgent(BaseBankingAgent):
                 receiver_agent_id="AGT-SUPERVISOR-01",
                 event_type=BankingEventType.HUMAN_REVIEW_REQUIRED,
                 reason_code=reason_code,
-                payload={"verification_flag": True, "reason": reason_code},
+                payload={},
             )
-            MessagePublisher.publish_event(db=db, message=msg, previous_state=orig_status, new_state=target_status_val)
+            MessagePublisher.publish_event(
+                db=db,
+                message=msg,
+                previous_state=orig_status,
+                new_state=target_status_val,
+            )
             dispatch_customer_notification(
                 db=db,
                 request=request,
@@ -170,9 +199,14 @@ class VerificationAgent(BaseBankingAgent):
                 receiver_agent_id=f"CUSTOMER_{request.customer_id}",
                 event_type=BankingEventType.VERIFICATION_FAILED,
                 reason_code=reason_code,
-                payload={"reason": reason_code},
+                payload={},
             )
-            MessagePublisher.publish_event(db=db, message=msg, previous_state=orig_status, new_state=target_status_val)
+            MessagePublisher.publish_event(
+                db=db,
+                message=msg,
+                previous_state=orig_status,
+                new_state=target_status_val,
+            )
             dispatch_customer_notification(
                 db=db,
                 request=request,
@@ -188,9 +222,14 @@ class VerificationAgent(BaseBankingAgent):
                 receiver_agent_id=f"CUSTOMER_{request.customer_id}",
                 event_type=BankingEventType.REQUEST_NEEDS_CORRECTION,
                 reason_code=reason_code,
-                payload={"reason": reason_code},
+                payload={},
             )
-            MessagePublisher.publish_event(db=db, message=msg, previous_state=orig_status, new_state=target_status_val)
+            MessagePublisher.publish_event(
+                db=db,
+                message=msg,
+                previous_state=orig_status,
+                new_state=target_status_val,
+            )
             dispatch_customer_notification(
                 db=db,
                 request=request,
