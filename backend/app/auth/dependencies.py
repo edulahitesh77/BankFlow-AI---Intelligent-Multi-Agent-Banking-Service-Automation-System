@@ -53,7 +53,7 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    payload = decode_access_token(token)
+    payload = decode_access_token(token, db)
     user_id_str: Optional[str] = payload.get("sub")
     if not user_id_str:
         raise HTTPException(

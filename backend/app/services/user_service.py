@@ -40,13 +40,10 @@ class UserService:
         # Check if user already exists
         existing_user = db.query(User).filter(User.username == username).first()
         if existing_user:
-            # If user exists with employee profile, update password if needed
+            # Existing identities are never changed by a development seed.
             if existing_user.employee:
-                existing_user.password_hash = hash_password(password)
-                existing_user.is_active = True
-                db.commit()
-                db.refresh(existing_user)
                 return existing_user, existing_user.employee
+            raise ValueError(f"Username '{username}' is already assigned to another profile")
 
         hashed_pw = hash_password(password)
 

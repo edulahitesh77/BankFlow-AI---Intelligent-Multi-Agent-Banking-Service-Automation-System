@@ -140,11 +140,8 @@ export const BankLoginPage = () => {
               </div>
             </div>
 
-            {/* Default Dev Account Hint */}
-            <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-xs text-slate-400 space-y-1">
-              <div className="font-semibold text-slate-300">Development Seed Account:</div>
-              <div>Username: <code className="text-emerald-400">bank_admin</code> or Employee ID: <code className="text-emerald-400">EMP-SYN-0001</code></div>
-              <div>Password: <code className="text-emerald-400">Employee@2026!</code> (Configurable in .env)</div>
+            <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-xs text-slate-400">
+              Development accounts are provisioned locally. See LOCAL_SETUP_MAC.md for the setup command and credential location.
             </div>
           </div>
 
@@ -188,7 +185,7 @@ export const BankLoginPage = () => {
                       name="employee_id_or_username"
                       type="text"
                       required
-                      placeholder="e.g. EMP-SYN-0001 or bank_admin"
+                      placeholder="Employee ID or username"
                       value={formData.employee_id_or_username}
                       onChange={handleChange}
                       className="block w-full pl-10 pr-4 py-3 bg-slate-900/90 border border-slate-700/80 rounded-xl text-white text-sm placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition"
@@ -251,7 +248,7 @@ export const BankLoginPage = () => {
               {/* Bottom Support & Security Meta */}
               <div className="mt-6 pt-5 border-t border-slate-800 text-center space-y-1 text-xs text-slate-500">
                 <div>Employee Support: <span className="text-slate-400">operations@bankflow.synthetic</span></div>
-                <div className="text-[11px] text-slate-600">v1.0.0 • 256-BIT ARGON2ID • SECURE TLS</div>
+                <div className="text-[11px] text-slate-600">v1.0.0 • ARGON2ID • EDUCATIONAL SIMULATION</div>
               </div>
             </div>
           </div>

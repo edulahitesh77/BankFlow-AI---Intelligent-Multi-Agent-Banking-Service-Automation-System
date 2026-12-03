@@ -18,4 +18,4 @@ RUN useradd -m -u 1000 bankflow && \
     chown -R bankflow:bankflow /app
 USER bankflow
 
-CMD ["python", "-m", "app.messaging.consumer"]
+CMD ["python", "-m", "app.messaging.worker"]

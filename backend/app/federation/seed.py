@@ -7,7 +7,8 @@ into their respective isolated branch databases.
 import hashlib
 import logging
 from sqlalchemy.orm import Session
-from app.database import BranchDatabaseManager, SessionLocal
+from app.database import BranchDatabaseManager
+from app.config import settings
 from app.models.branch import Branch, BranchStatus
 from app.models.user import User, UserRole
 from app.models.customer import Customer
@@ -26,7 +27,6 @@ BRANCH_METADATA = [
         "branch_status": "ACTIVE",
         "api_endpoint": "http://localhost:8000/api/branches/BLR001",
         "database_name": "bankflow_ai_blr",
-        "secret": "blr_fed_key_2026_secret",
     },
     {
         "branch_id": "CHE001",
@@ -35,7 +35,6 @@ BRANCH_METADATA = [
         "branch_status": "ACTIVE",
         "api_endpoint": "http://localhost:8000/api/branches/CHE001",
         "database_name": "bankflow_ai_che",
-        "secret": "che_fed_key_2026_secret",
     },
     {
         "branch_id": "HYD001",
@@ -44,13 +43,21 @@ BRANCH_METADATA = [
         "branch_status": "ACTIVE",
         "api_endpoint": "http://localhost:8000/api/branches/HYD001",
         "database_name": "bankflow_ai_hyd",
-        "secret": "hyd_fed_key_2026_secret",
     },
 ]
 
 
 def seed_all_branches(is_test: bool = False):
     """Provisions all three fictional branches with isolated synthetic data."""
+    if settings.ENVIRONMENT.lower() == "production":
+        raise RuntimeError("Synthetic branch seeding is disabled in production")
+    if not settings.BRANCH_DEMO_CUSTOMER_PASSWORD or not settings.BRANCH_DEMO_EMPLOYEE_PASSWORD:
+        raise RuntimeError("Configure BRANCH_DEMO_CUSTOMER_PASSWORD and BRANCH_DEMO_EMPLOYEE_PASSWORD before seeding")
+    secrets_by_branch = {
+        "BLR001": settings.BLR_BRANCH_SECRET,
+        "CHE001": settings.CHE_BRANCH_SECRET,
+        "HYD001": settings.HYD_BRANCH_SECRET,
+    }
     # 1. Seed Branch Directory in primary and branch databases
     for b_meta in BRANCH_METADATA:
         b_id = b_meta["branch_id"]
@@ -68,7 +75,7 @@ def seed_all_branches(is_test: bool = False):
                         branch_status=entry["branch_status"],
                         api_endpoint=entry["api_endpoint"],
                         database_name=entry["database_name"],
-                        api_key_hash=hashlib.sha256(entry["secret"].encode("utf-8")).hexdigest(),
+                        api_key_hash=hashlib.sha256(secrets_by_branch[entry["branch_id"]].encode("utf-8")).hexdigest(),
                         is_gateway_enabled=True,
                     )
                     session.add(b_obj)
@@ -84,7 +91,7 @@ def seed_all_branches(is_test: bool = False):
                 user = User(
                     username=username,
                     email=f"customer@{b_id.lower()}.bankflow.synthetic",
-                    password_hash=hash_password("BranchPass@2026!"),
+                    password_hash=hash_password(settings.BRANCH_DEMO_CUSTOMER_PASSWORD),
                     role=UserRole.CUSTOMER,
                     is_active=True,
                 )
@@ -121,7 +128,7 @@ def seed_all_branches(is_test: bool = False):
                 emp_user = User(
                     username=f"{b_id.lower()}_officer",
                     email=f"officer@{b_id.lower()}.bankflow.synthetic",
-                    password_hash=hash_password("OfficerPass@2026!"),
+                    password_hash=hash_password(settings.BRANCH_DEMO_EMPLOYEE_PASSWORD),
                     role=UserRole.BANK_EMPLOYEE,
                     is_active=True,
                 )
@@ -161,6 +168,7 @@ def seed_all_branches(is_test: bool = False):
         except Exception as e:
             session.rollback()
             logger.error("Error seeding branch '%s': %s", b_id, str(e))
+            raise
         finally:
             session.close()
 

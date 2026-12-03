@@ -20,6 +20,7 @@ from app.models.agent_event import AgentEvent
 from app.models.delivery_attempt import MessageDeliveryAttempt
 from app.models.branch import Branch, BranchStatus
 from app.models.federation_event import FederationEvent
+from app.models.revoked_token import RevokedToken
 
 __all__ = [
     "Base",
@@ -48,4 +49,5 @@ __all__ = [
     "Branch",
     "BranchStatus",
     "FederationEvent",
+    "RevokedToken",
 ]

@@ -63,7 +63,9 @@ def upgrade() -> None:
     op.create_index(op.f('ix_review_records_employee_id'), 'review_records', ['employee_id'], unique=False)
     op.create_index(op.f('ix_review_records_id'), 'review_records', ['id'], unique=False)
     op.create_index(op.f('ix_review_records_request_id'), 'review_records', ['request_id'], unique=False)
-    op.create_foreign_key('fk_agents_current_request_id', 'agents', 'requests', ['current_request_id'], ['id'], ondelete='SET NULL', use_alter=True)
+    from sqlalchemy import inspect
+    if not any(fk['name'] == 'fk_agents_current_request_id' for fk in inspect(op.get_bind()).get_foreign_keys('agents')):
+        op.create_foreign_key('fk_agents_current_request_id', 'agents', 'requests', ['current_request_id'], ['id'], ondelete='SET NULL')
     # ### end Alembic commands ###
 
 

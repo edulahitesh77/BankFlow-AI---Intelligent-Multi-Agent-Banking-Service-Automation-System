@@ -1,13 +1,15 @@
-# BankFlow AI – Cloud & Container Deployment Guide
+# BankFlow AI – Container Guide
+
+The checked-in Compose file is for **local development on a Mac**. It is not a production deployment recipe. Start with [LOCAL_SETUP_MAC.md](LOCAL_SETUP_MAC.md). Production requires an external TLS endpoint, private network policies, managed secrets, and deployment-specific validation.
 
 ## 1. Architecture Overview
 BankFlow AI is architected as a set of decoupled, cloud-ready containerized microservices:
 - **FastAPI Core & Gateway**: Exposes customer and employee REST APIs, rate limiters, auth middleware, and Federation Gateway routes.
 - **Mesa Simulation Workers**: Asynchronous worker processes driving multi-agent simulations, health heartbeats, and workflow state transitions.
-- **PostgreSQL Multi-Database Cluster**: High-availability database cluster hosting sovereign branch databases (`bankflow_ai_blr`, `bankflow_ai_che`, `bankflow_ai_hyd`) and main cluster registry (`bankflow_ai`).
-- **RabbitMQ Message Broker**: Enterprise AMQP broker providing structured agent message exchanges, dead-letter routing, and durable queues.
+- **PostgreSQL Multi-Database Cluster**: Single local PostgreSQL 16 container hosting branch databases (`bankflow_ai_blr`, `bankflow_ai_che`, `bankflow_ai_hyd`) and main cluster registry (`bankflow_ai`).
+- **RabbitMQ Message Broker**: Local AMQP broker providing structured agent message exchanges, dead-letter routing, and durable queues.
 - **React Frontend**: Optimized Single Page Application (SPA) served via Nginx with automated reverse proxying.
-- **Unity Visualization Dashboard**: Standalone WebGL or native client for visual 2D simulation replay and telemetry monitoring.
+- **Unity Visualization Dashboard**: Standalone Unity project for visual 2D simulation replay and telemetry monitoring.
 
 ```
                          [ Internet / Client Devices ]
@@ -48,38 +50,31 @@ BankFlow AI is architected as a set of decoupled, cloud-ready containerized micr
 - Docker Compose v2.20+
 - 4 CPU Cores, 8 GB RAM minimum recommended
 
-### Step 1: Environment Configuration
-Copy `.env.example` into `backend/.env`:
-```bash
-cp backend/.env.example backend/.env
-```
-Ensure strong secrets are defined for production:
-- `JWT_SECRET_KEY`: Minimum 64-character random string.
-- `DATA_ENCRYPTION_KEY`: 32-byte Base64-encoded key for AES-256-GCM.
-- `BLR_BRANCH_SECRET`, `CHE_BRANCH_SECRET`, `HYD_BRANCH_SECRET`: Unique per-branch authentication keys.
+### Step 1: Generate private local configuration
 
-### Step 2: Build & Start Containers
-From the project root:
-```bash
+```sh
+python3 scripts/setup_local.py
+```
+
+The generated `.env` is Git-ignored and contains stable random keys. Preserve it with the Docker volumes. The script reports occupied ports and chooses available alternatives. Do not use `backend/.env.example` as a running password file.
+
+### Step 2: Build and start
+
+```sh
 docker compose up -d --build
+docker compose ps -a
 ```
 
-### Step 3: Verify Container Health
-```bash
-docker compose ps
-```
-All containers should report `healthy` or `running`:
-- `bankflow-postgres` (Port 5432)
-- `bankflow-rabbitmq` (Ports 5672, 15672)
-- `bankflow-api` (Port 8000)
-- `bankflow-worker` (Mesa agent background runner)
-- `bankflow-frontend` (Port 80)
+The services are `postgres`, `rabbitmq`, `migrate`, `backend`, `agent-worker`, and `frontend`. `migrate` must exit 0; the others should be running and healthy where a health check is defined. Migrations apply to the primary, branch, and test databases before the backend starts.
 
-### Step 4: Run Branch Database Migrations & Seeding
-```bash
-docker compose exec api alembic upgrade head
-docker compose exec api python -m app.federation.seed
+### Step 3: Optional synthetic data
+
+```sh
+docker compose exec -T backend python -m app.seed_demo
+docker compose exec -T backend python -m app.federation.seed
 ```
+
+To reapply pending migrations later, run `docker compose run --rm migrate`. To stop safely, run `docker compose down` without `-v`.
 
 ---
 
@@ -90,9 +85,9 @@ Each component can be deployed and scaled independently in Kubernetes or cloud c
 ### Scaling Agent Workers
 The Mesa agent execution workers run independently of the HTTP API:
 ```bash
-docker compose up -d --scale worker=3
+# The local Compose configuration runs one agent-worker replica.
 ```
-Workers consume from RabbitMQ queues and synchronize request state in PostgreSQL with atomic versioning, preventing double-processing.
+The single local worker consumes RabbitMQ queues and records request state in PostgreSQL. Multi-replica deployment requires a separate concurrency review.
 
 ### High Availability PostgreSQL
 In enterprise cloud environments, replace the single PostgreSQL container with managed Multi-AZ services:
@@ -117,7 +112,7 @@ In enterprise cloud environments, replace the single PostgreSQL container with m
    - Host PostgreSQL and RabbitMQ inside a private VPC subnet with no public IP.
    - Restrict inbound traffic strictly to the security group of the API and Worker containers.
 4. **CORS Restrictions**:
-   - Set `ALLOWED_ORIGINS` to the exact production domain (e.g. `https://bankflow.yourdomain.com`).
+   - Set `CORS_ORIGINS` to the exact production domain (e.g. `https://bankflow.yourdomain.com`).
 5. **Rate Limiting**:
    - Keep rate limiters enabled (`RATE_LIMIT_LOGIN_MAX_ATTEMPTS=5` per 5 minutes).
 

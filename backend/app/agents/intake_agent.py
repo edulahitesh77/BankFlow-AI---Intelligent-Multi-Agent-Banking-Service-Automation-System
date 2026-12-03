@@ -46,7 +46,7 @@ class IntakeAgent(BaseBankingAgent):
         # 1. Cheque Book Rules
         if request.service_type == ServiceType.CHEQUE_BOOK:
             acc_ref = request.account_id or payload.get("account_id") or payload.get("account_number")
-            leaves = payload.get("number_of_leaves")
+            leaves = payload.get("cheque_leaves", payload.get("number_of_leaves"))
             if not acc_ref:
                 return False, "MISSING_ACCOUNT_REFERENCE", RequestStatus.NEEDS_CORRECTION
             if leaves not in [25, 50, 100]:

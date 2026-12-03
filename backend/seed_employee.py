@@ -19,6 +19,8 @@ from app.services.user_service import UserService
 
 def seed_bank_employee():
     """Seed or update development bank employee account."""
+    if settings.ENVIRONMENT.lower() == "production" or not settings.SEED_EMPLOYEE_PASSWORD:
+        raise RuntimeError("Development-only provisioning requires an explicit SEED_EMPLOYEE_PASSWORD")
     print("=" * 60)
     print("BankFlow AI - Bank Employee Provisioning Utility")
     print("=" * 60)

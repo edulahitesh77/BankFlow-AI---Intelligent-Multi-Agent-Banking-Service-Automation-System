@@ -92,6 +92,7 @@ def get_realtime_monitoring_snapshot(
 async def websocket_agent_monitoring(
     websocket: WebSocket,
     token: Optional[str] = Query(None),
+    auth_db: Session = Depends(get_db),
 ):
     """
     WebSocket endpoint streaming live multi-agent swarm updates every 1.5 seconds.
@@ -102,7 +103,11 @@ async def websocket_agent_monitoring(
         return
 
     try:
-        payload = decode_access_token(token)
+        payload = decode_access_token(token, auth_db)
+        user = auth_db.get(User, int(payload["sub"]))
+        if user is None or not user.is_active or user.role.value != payload.get("role"):
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
         if not payload or payload.get("role") not in [
             UserRole.BANK_EMPLOYEE.value,
             UserRole.SUPERVISOR.value,

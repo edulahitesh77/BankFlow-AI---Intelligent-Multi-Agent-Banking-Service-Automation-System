@@ -11,6 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.sql import func
 import hashlib
+from app.config import settings
 
 
 # revision identifiers, used by Alembic.
@@ -87,7 +88,7 @@ def upgrade() -> None:
                 'branch_status': 'ACTIVE',
                 'api_endpoint': 'http://localhost:8000/api/branches/BLR001',
                 'database_name': 'bankflow_ai_blr',
-                'api_key_hash': hash_key('blr_fed_key_2026_secret'),
+                'api_key_hash': hash_key(settings.BLR_BRANCH_SECRET),
                 'is_gateway_enabled': True,
             },
             {
@@ -97,7 +98,7 @@ def upgrade() -> None:
                 'branch_status': 'ACTIVE',
                 'api_endpoint': 'http://localhost:8000/api/branches/CHE001',
                 'database_name': 'bankflow_ai_che',
-                'api_key_hash': hash_key('che_fed_key_2026_secret'),
+                'api_key_hash': hash_key(settings.CHE_BRANCH_SECRET),
                 'is_gateway_enabled': True,
             },
             {
@@ -107,7 +108,7 @@ def upgrade() -> None:
                 'branch_status': 'ACTIVE',
                 'api_endpoint': 'http://localhost:8000/api/branches/HYD001',
                 'database_name': 'bankflow_ai_hyd',
-                'api_key_hash': hash_key('hyd_fed_key_2026_secret'),
+                'api_key_hash': hash_key(settings.HYD_BRANCH_SECRET),
                 'is_gateway_enabled': True,
             },
         ]

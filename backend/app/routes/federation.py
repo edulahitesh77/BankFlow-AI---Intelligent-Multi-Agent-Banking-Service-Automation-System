@@ -33,6 +33,7 @@ def ensure_default_branches(db: Session):
     if db.query(Branch).count() == 0:
         import hashlib
         from app.federation.seed import BRANCH_METADATA
+        from app.federation.security import BRANCH_SECRETS
         for entry in BRANCH_METADATA:
             b_obj = Branch(
                 branch_id=entry["branch_id"],
@@ -41,7 +42,7 @@ def ensure_default_branches(db: Session):
                 branch_status=entry["branch_status"],
                 api_endpoint=entry["api_endpoint"],
                 database_name=entry["database_name"],
-                api_key_hash=hashlib.sha256(entry["secret"].encode("utf-8")).hexdigest(),
+                api_key_hash=hashlib.sha256(BRANCH_SECRETS[entry["branch_id"]].encode("utf-8")).hexdigest(),
                 is_gateway_enabled=True,
             )
             db.add(b_obj)

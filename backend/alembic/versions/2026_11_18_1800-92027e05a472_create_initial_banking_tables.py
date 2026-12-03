@@ -29,7 +29,6 @@ def upgrade() -> None:
     sa.Column('branch_id', sa.String(length=50), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-    sa.ForeignKeyConstraint(['current_request_id'], ['requests.id'], name='fk_agents_current_request_id', ondelete='SET NULL', use_alter=True),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_agents_agent_code'), 'agents', ['agent_code'], unique=True)

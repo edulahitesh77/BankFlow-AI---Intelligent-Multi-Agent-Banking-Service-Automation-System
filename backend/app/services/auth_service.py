@@ -8,6 +8,7 @@ from datetime import timedelta
 from typing import Tuple, Optional
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
 from app.config import settings
 from app.models.user import User, UserRole
@@ -115,11 +116,17 @@ class AuthService:
             db.refresh(user)
             db.refresh(customer)
 
-        except Exception as exc:
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Username or email is already registered.",
+            )
+        except Exception:
             db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"An error occurred while creating the customer account: {str(exc)}",
+                detail="An error occurred while creating the customer account.",
             )
 
         # Generate access token
@@ -320,7 +327,7 @@ class AuthService:
         Revoke active token and record logout event in audit logs.
         """
         if token:
-            revoke_token(token)
+            revoke_token(token, db)
 
         if user:
             AuditService.record_event(

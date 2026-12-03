@@ -46,6 +46,11 @@ class DuplicateProtectionService:
         """
         existing = db.query(ProcessedMessage).filter(ProcessedMessage.message_id == message.message_id).first()
         if existing:
+            if existing.processing_status == "FAILED" and message.retry_count >= existing.retry_count:
+                existing.processing_status = "PROCESSING"
+                existing.retry_count = message.retry_count
+                db.flush()
+                return False, existing
             logger.warning(
                 "Duplicate message detected! Message ID '%s' (Event: %s) already received by consumer '%s'.",
                 message.message_id,

@@ -47,6 +47,7 @@ yarn-error.log*
 .env
 .env.local
 .env.*.local
+.local-demo-credentials
 backend/.env
 !.env.example
 !backend/.env.example

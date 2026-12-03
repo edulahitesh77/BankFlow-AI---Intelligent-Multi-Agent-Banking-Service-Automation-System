@@ -94,6 +94,7 @@ class MessageConsumer:
             return {"status": "PROCESSED", "message_id": message.message_id}
         except Exception as e:
             logger.error("Handler error processing message '%s' on '%s': %s", message.message_id, consumer_name, str(e))
+            db.rollback()
             retried = RetryPolicyService.handle_failure(
                 db=db,
                 message=message,
@@ -138,11 +139,14 @@ class MessageConsumer:
                 )
                 results.append(res)
                 # Manually acknowledge the message only after processing & persistence
-                ch.basic_ack(delivery_tag=delivery_tag)
+                if res["status"].startswith("REJECTED"):
+                    ch.basic_nack(delivery_tag=delivery_tag, requeue=False)
+                else:
+                    ch.basic_ack(delivery_tag=delivery_tag)
             except Exception as e:
                 logger.error("Fatal consumer error on '%s': %s. Nacking message.", queue_name, str(e))
-                # Requeue = False routes to dead-letter exchange if DLX is configured
-                ch.basic_nack(delivery_tag=delivery_tag, requeue=False)
+                # Preserve work if the database or broker failed before a durable result.
+                ch.basic_nack(delivery_tag=delivery_tag, requeue=True)
             finally:
                 db.close()
 

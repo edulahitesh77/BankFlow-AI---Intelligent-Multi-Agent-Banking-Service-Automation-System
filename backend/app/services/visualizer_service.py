@@ -808,11 +808,12 @@ class VisualizerService:
 
         if scenario_key == "SCENARIO_1_VALID_LOGIN":
             # Scenario 1: Valid employee authentication with Argon2id + JWT
-            test_pass = "Employee@2026!"
+            import secrets
+            test_pass = secrets.token_urlsafe(24)
             pw_hash = hash_password(test_pass)
             is_valid = verify_password(test_pass, pw_hash)
 
-            token = create_access_token(user_id=1, role="BANK_EMPLOYEE", username="bank_admin")
+            token = create_access_token(user_id=1, role="BANK_EMPLOYEE", username="synthetic_employee")
 
             audit = AuditService.record_event(
                 db=db,
@@ -836,14 +837,15 @@ class VisualizerService:
                     {"component": "Audit Log", "status": "PASS", "detail": f"Audit record {audit.event_id} logged to PostgreSQL."},
                 ],
                 "audit_id": audit.event_id,
-                "sanitized_input": {"username": "bank_admin", "password": "[CONFIDENTIAL_REDACTED]"},
+                "sanitized_input": {"username": "synthetic_employee", "password": "[CONFIDENTIAL_REDACTED]"},
                 "outcome_summary": "Employee successfully authenticated. Valid JWT token granted.",
             }
 
         elif scenario_key == "SCENARIO_2_INVALID_LOGIN":
             # Scenario 2: Invalid password attempt
-            bad_pass = "WrongPassword_999!"
-            real_hash = hash_password("Employee@2026!")
+            import secrets
+            bad_pass = secrets.token_urlsafe(24)
+            real_hash = hash_password(secrets.token_urlsafe(24))
             is_valid = verify_password(bad_pass, real_hash)
 
             audit = AuditService.record_event(
@@ -868,7 +870,7 @@ class VisualizerService:
                     {"component": "Audit Log", "status": "RECORDED", "detail": f"Security alert {audit.event_id} logged with sanitized IP and failure count."},
                 ],
                 "audit_id": audit.event_id,
-                "sanitized_input": {"username": "bank_admin", "password": "[INCORRECT_REDACTED]"},
+                "sanitized_input": {"username": "synthetic_employee", "password": "[INCORRECT_REDACTED]"},
                 "outcome_summary": "Access rejected. Credential stuffing or brute force defended by Argon2id hardness.",
             }
 

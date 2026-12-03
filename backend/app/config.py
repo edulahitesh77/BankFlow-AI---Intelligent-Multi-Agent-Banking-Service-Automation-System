@@ -70,12 +70,14 @@ class Settings(BaseSettings):
     # Seed Employee Credentials (for development provisioning)
     SEED_EMPLOYEE_USERNAME: str = "bank_admin"
     SEED_EMPLOYEE_EMAIL: str = "employee@bankflow.synthetic"
-    SEED_EMPLOYEE_PASSWORD: str = "Employee@2026!"
+    SEED_EMPLOYEE_PASSWORD: str = ""
     SEED_EMPLOYEE_CODE: str = "EMP-SYN-0001"
     SEED_EMPLOYEE_NAME: str = "Alexander Vance"
     SEED_EMPLOYEE_DEPARTMENT: str = "Central Operations"
     SEED_EMPLOYEE_DESIGNATION: str = "Senior Bank Officer"
     SEED_EMPLOYEE_BRANCH: str = "BR-MAIN-001"
+    BRANCH_DEMO_CUSTOMER_PASSWORD: str = ""
+    BRANCH_DEMO_EMPLOYEE_PASSWORD: str = ""
 
     # CORS settings
     CORS_ORIGINS: Union[List[str], str] = [
@@ -231,6 +233,13 @@ def validate_security_config(cfg: Settings = settings) -> List[str]:
             raise ValueError("FATAL: DATA_ENCRYPTION_KEY must provide at least 256 bits of entropy in production.")
         if cfg.FEDERATION_GATEWAY_SECRET == "bankflow-fed-gateway-root-secret-2026-key":
             raise ValueError("FATAL: Default development FEDERATION_GATEWAY_SECRET cannot be used in production environment.")
+        for branch_id, branch_secret in (
+            ("BLR001", cfg.BLR_BRANCH_SECRET),
+            ("CHE001", cfg.CHE_BRANCH_SECRET),
+            ("HYD001", cfg.HYD_BRANCH_SECRET),
+        ):
+            if branch_secret == Settings.model_fields[{"BLR001": "BLR_BRANCH_SECRET", "CHE001": "CHE_BRANCH_SECRET", "HYD001": "HYD_BRANCH_SECRET"}[branch_id]].default:
+                raise ValueError(f"FATAL: Default {branch_id} federation secret cannot be used in production.")
     else:
         if cfg.JWT_SECRET_KEY == default_dev_jwt:
             warnings.append("Using development JWT_SECRET_KEY. Do not deploy to production with this key.")

@@ -26,7 +26,7 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 # Inject database URL dynamically from application settings
-config.set_main_option("sqlalchemy.url", settings.database_url)
+config.set_main_option("sqlalchemy.url", config.attributes.get("database_url", settings.database_url))
 
 
 def run_migrations_offline() -> None:

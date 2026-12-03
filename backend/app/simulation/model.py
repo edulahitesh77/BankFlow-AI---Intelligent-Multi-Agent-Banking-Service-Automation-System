@@ -6,6 +6,7 @@ and end-to-end request lifecycle processing using Mesa 3.x abstractions.
 
 from typing import List, Dict, Any, Optional
 import random
+import logging
 import mesa
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
@@ -21,6 +22,8 @@ from app.agents.supervisor_agent import SupervisorAgent
 from app.simulation.configuration import SimulationConfig
 from app.simulation.scheduler import WorkloadScheduler, LeastLoadedPolicy
 from app.simulation.agent_registry import AgentRegistry
+
+logger = logging.getLogger("bankflow_ai.simulation.model")
 
 
 class BankingSimulationModel(mesa.Model):

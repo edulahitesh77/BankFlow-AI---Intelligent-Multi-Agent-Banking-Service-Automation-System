@@ -4,6 +4,7 @@ Handles validation, creation, retrieval, tracking, and customer correction of ba
 """
 
 import uuid
+import logging
 from datetime import datetime, timezone
 from typing import Optional, List, Tuple, Dict, Any, Union
 from sqlalchemy import or_, desc, func
@@ -25,6 +26,8 @@ from app.schemas.request import (
     AddressUpdatePayload,
     AccountApplicationPayload,
 )
+
+logger = logging.getLogger("bankflow_ai.services.request")
 
 
 def derive_current_stage(req_status: Union[RequestStatus, str]) -> str:
@@ -216,8 +219,13 @@ class RequestService:
                 },
             )
             MessagePublisher.publish_event(db, msg, new_state="NEW")
-        except Exception as ex:
-            logger.warning("Non-critical: Failed to publish REQUEST_CREATED event to broker: %s", str(ex))
+        except Exception:
+            db.rollback()
+            logger.exception("Failed to queue request; transaction rolled back")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Request was not submitted because the processing broker is unavailable. Please retry.",
+            )
 
         db.commit()
         db.refresh(req)
@@ -420,8 +428,13 @@ class RequestService:
                 },
             )
             MessagePublisher.publish_event(db, msg, previous_state="NEEDS_CORRECTION", new_state="NEW")
-        except Exception as ex:
-            logger.warning("Non-critical: Failed to publish correction event to broker: %s", str(ex))
+        except Exception:
+            db.rollback()
+            logger.exception("Failed to queue corrected request; transaction rolled back")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Correction was not submitted because the processing broker is unavailable. Please retry.",
+            )
 
         db.commit()
         db.refresh(req)

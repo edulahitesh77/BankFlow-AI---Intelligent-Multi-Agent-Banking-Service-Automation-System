@@ -66,8 +66,8 @@ def check_db_connectivity() -> dict:
                 "reachable": False,
                 "error": "Unexpected ping result from database",
             }
-    except Exception as exc:
-        logger.error("Database connectivity check failed: %s", str(exc))
+    except Exception:
+        logger.error("Database connectivity check failed")
         return {
             "status": "disconnected",
             "reachable": False,

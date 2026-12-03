@@ -65,7 +65,7 @@ class RabbitMQConnectionManager:
     async def get_async_connection(self) -> aio_pika.abc.AbstractRobustConnection:
         """Retrieves or establishes a resilient asynchronous aio-pika robust connection."""
         if self._async_connection is None or self._async_connection.is_closed:
-            logger.info("Establishing asynchronous aio-pika connection to %s", settings.rabbitmq_url)
+            logger.info("Establishing asynchronous RabbitMQ connection to %s:%s", settings.RABBITMQ_HOST, settings.RABBITMQ_PORT)
             self._async_connection = await aio_pika.connect_robust(
                 settings.rabbitmq_url,
                 timeout=10.0,

@@ -6,6 +6,7 @@ Handles JWT generation, claims encoding, verification, and revocation.
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, Set
+from sqlalchemy.orm import Session
 import jwt
 from fastapi import HTTPException, status
 from app.config import settings
@@ -49,7 +50,7 @@ def create_access_token(
     return encoded_jwt
 
 
-def decode_access_token(token: str) -> Dict[str, Any]:
+def decode_access_token(token: str, db: Optional[Session] = None) -> Dict[str, Any]:
     """
     Decode and validate a JWT access token.
     Raises HTTPException(401) on expiration, invalid signature, or revoked status.
@@ -80,6 +81,10 @@ def decode_access_token(token: str) -> Dict[str, Any]:
         jti = payload.get("jti")
         if jti and jti in _revoked_token_jtis:
             raise revoked_exception
+        if jti and db is not None:
+            from app.models.revoked_token import RevokedToken
+            if db.get(RevokedToken, jti) is not None:
+                raise revoked_exception
 
         token_type = payload.get("type")
         if token_type != "access":
@@ -97,23 +102,29 @@ def decode_access_token(token: str) -> Dict[str, Any]:
         raise credentials_exception
 
 
-def revoke_token(token: str) -> None:
+def revoke_token(token: str, db: Optional[Session] = None) -> None:
     """
     Revoke a token by adding its jti claim to the revocation registry.
     Ensures immediate server-side invalidation upon logout.
     """
     try:
-        # Decode without verification to extract jti even if near expiration
-        unverified_payload = jwt.decode(
+        payload = jwt.decode(
             token,
-            options={"verify_signature": False, "verify_exp": False},
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
         )
-        jti = unverified_payload.get("jti")
-        if jti:
-            _revoked_token_jtis.add(jti)
-    except Exception:
-        # If token cannot even be decoded, nothing to revoke
-        pass
+    except jwt.PyJWTError:
+        return
+    jti = payload.get("jti")
+    if not jti:
+        return
+    if db is not None:
+        from app.models.revoked_token import RevokedToken
+        expires_at = datetime.fromtimestamp(payload["exp"], timezone.utc)
+        if db.get(RevokedToken, jti) is None:
+            db.add(RevokedToken(jti=jti, expires_at=expires_at))
+            db.commit()
+    _revoked_token_jtis.add(jti)
 
 
 def is_token_revoked(token: str) -> bool:

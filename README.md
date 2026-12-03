@@ -16,14 +16,14 @@ BankFlow AI is an educational banking service automation system simulating an in
 - **Multi-Agent Modeling**: Mesa (v3.1+) Agent-Based Modeling framework
 - **2D Visualization & Replay Dashboard**: Unity (2022.3 LTS / Unity 6), C#, uGUI, TextMeshPro, UnityWebRequest
 - **Fault Tolerance & Reliability**: Circuit Breaker Pattern, Exponential Backoff, Idempotency Registry, Atomic Task Reassignment
-- **Cryptography & Security**: AES-256-GCM (`cryptography` v50.0+), Argon2id (`argon2-cffi`), PyJWT (`pyjwt`)
+- **Cryptography & Security**: AES-256-GCM (`cryptography` v42–50), Argon2id (`argon2-cffi`), PyJWT (`pyjwt`)
 - **ASGI Server**: Uvicorn
-- **Database**: PostgreSQL 18
+- **Database**: PostgreSQL 16 in Docker Compose
 - **ORM**: SQLAlchemy (v2.0+)
 - **Migrations**: Alembic (v1.14+)
 - **Data Validation & Settings**: Pydantic v2 & Pydantic Settings
 - **Frontend Stack**: React 18, Vite, Tailwind CSS, Lucide React, React Router v6
-- **Testing**: Pytest (168 automated tests, 100% pass rate), Pytest-Asyncio, HTTPX
+- **Testing**: Pytest (194 passing tests verified on 20 November 2026), Pytest-Asyncio, HTTPX
 - **Federation & Cloud**: Multi-Branch Sovereign PostgreSQL, HMAC SHA-256 Gateway, Docker Compose Microservices
 - **Performance Evaluation**: Repeatable Scenarios P1–P5 benchmark suite (Workloads 10–100, Agent Pools 1–8)
 - **API Documentation**: FastAPI Swagger UI (`/docs`) & ReDoc (`/redoc`)
@@ -155,7 +155,7 @@ BankFlow-AI/
 │   ├── package.json
 │   └── vite.config.js
 │
-└── tests/                           # Complete automated pytest test suite (145 tests)
+└── tests/                           # Automated pytest suite (194 tests as verified)
     ├── conftest.py                  # Pytest fixtures and test database sessions
     ├── test_database.py             # Phase 1: Models and database relations
     ├── test_auth.py                 # Phase 2: Dual authentication and RBAC
@@ -282,184 +282,37 @@ Phase 5 includes 5 deterministic simulation scenarios accessible via API and Ban
 - **Main Exchange**: `bankflow.events` (Topic, Durable)
 - **Dead-Letter Exchange**: `bankflow.dlx` (Topic, Durable)
 - **Queues**:
-  - `bankflow.intake.q` (Bindings: `request.created`, `request.corrected`)
-  - `bankflow.request_agent.q` (Binding: `request.classified`)
-  - `bankflow.verification.q` (Binding: `request.assigned`)
-  - `bankflow.service.q` (Binding: `verification.completed`)
-  - `bankflow.supervisor.q` (Bindings: `agent.heartbeat.*`, `request.human_review.*`, `request.correction_needed.*`)
-  - `bankflow.notification.q` (Bindings: `request.created`, `verification.completed`, `service.completed`, `request.human_review.*`, `request.correction_needed.*`)
+  - `bankflow.intake.q` (Bindings: `request.created`, `request.needs_correction`)
+  - `bankflow.request_agent.q` (Bindings: `request.classified`, `request.assigned`)
+  - `bankflow.verification.q` (Binding: `request.accepted`)
+  - `bankflow.service.q` (Binding: `request.verified`)
+  - `bankflow.supervisor.q` (Bindings: `request.*`, `service.*`, `agent.*`, `supervisor.*`)
+  - `bankflow.notification.q` (Bindings: `request.created`, `request.needs_correction`, `request.human_review`, `service.completed`, `request.rejected`)
   - `bankflow.dlq` (Binding: `#` from `bankflow.dlx`)
 
 ### Reliability & Consistency Guarantees
-1. **Transactional Outbox & Audit**: Every published event is logged to the PostgreSQL `agent_events` table within the database transaction before or concurrently with AMQP delivery.
+1. **Publication Audit**: Published events are logged to PostgreSQL `agent_events`. This is not a fully independent outbox dispatcher; see `REPAIR_REPORT.md` for the remaining crash window.
 2. **Standard Message Schema**: Pydantic-validated `StandardBankingMessage` schema with strict rejection of malformed envelopes or forbidden sensitive credentials (`password`, `jwt_token`, `pin`, `pan`, `cvv`).
-3. **Manual Acknowledgement**: Consumers explicitly `basic_ack` only upon successful handler execution and database commit; exceptions trigger controlled `basic_nack(requeue=False)` routing to DLX.
+3. **Manual Acknowledgement**: The worker acknowledges after durable processing or retry routing. Malformed messages are rejected to the DLX; infrastructure failures are requeued.
 4. **Idempotency & Duplicate Protection**: PostgreSQL `processed_messages` table ensures duplicate messages are detected and safely discarded without re-executing business logic.
 5. **Exponential Backoff & DLQ**: Failed messages are retried up to 3 times before dead-lettering into `bankflow.dlq`.
 6. **State & Version Consistency**: Consumers verify request versions against PostgreSQL to reject stale messages, and enforce single-worker exclusive ownership.
 
 ---
 
-## 6. Automated Test Suite (115 Passing Tests)
+## 6. Automated tests and local startup
 
-Run the full pytest suite with:
+For an Apple Silicon Mac, follow [LOCAL_SETUP_MAC.md](LOCAL_SETUP_MAC.md). It covers private `.env` generation, Docker Compose, migrations, optional demo identities, port conflicts, and safe restarts. The complete verification record is in [REPAIR_REPORT.md](REPAIR_REPORT.md).
 
-```powershell
-cd BankFlow-AI
-python -m pytest tests/ -v
+```sh
+python3 scripts/setup_local.py
+docker compose up -d --build
+docker compose exec -T backend python -m app.seed_demo
+sh scripts/run_tests.sh
+python3 scripts/smoke_test.py
 ```
 
-All **115 automated tests** pass across 19 test modules:
-
-1. **`tests/test_messaging_schema.py` (5 tests)**:
-   - Valid standard message envelope validation.
-   - Missing required field rejection.
-   - Unknown event type rejection.
-   - Negative request version rejection.
-   - Forbidden sensitive credential filtering (passwords, PINs, tokens).
-2. **`tests/test_message_broker.py` (3 tests)**:
-   - RabbitMQ connection health and status inspection.
-   - Exchange and durable queue topology declaration.
-   - Persistent message publishing and manual ack consumption.
-3. **`tests/test_duplicate_protection.py` (2 tests)**:
-   - Duplicate message identification and suppression via `ProcessedMessages`.
-   - Consumer idempotency preventing duplicate handler execution.
-4. **`tests/test_message_retry.py` (3 tests)**:
-   - Transient failure retry count logging.
-   - Max 3 retries threshold routing to dead-letter queue (`bankflow.dlq`).
-   - Authorized bank staff dead letter replay and reprocessing.
-5. **`tests/test_request_consistency.py` (3 tests)**:
-   - RequestAgent single-request exclusive ownership enforcement.
-   - Stale request version detection and rejection.
-   - Duplicate request completion protection.
-6. **`tests/test_agent_communication.py` (2 tests)**:
-   - End-to-end multi-agent message routing from Customer Agent -> Intake -> Request Agent -> Verification -> Service Agent.
-   - Supervisor heartbeat tracking and alert emission.
-7. **`tests/test_messaging_api.py` (7 tests)**:
-   - Broker status endpoint (`/api/bank/messaging/status`).
-   - Queue depth endpoint (`/api/bank/messaging/queues`).
-   - Communication statistics endpoint (`/api/bank/messaging/statistics`).
-   - Exchanged event history and per-request chronological timeline endpoints.
-   - Dead-letter queue listing and replay endpoints.
-   - Agent communication metrics endpoint (`/api/bank/agents/communication`).
-   - Role-based access control preventing customer access to messaging APIs.
-8. **`tests/test_simulation.py` (12 tests)**:
-   - Lifecycle state transitions and audit logging.
-   - Invalid state transition prevention.
-   - Duplicate completion protection.
-   - Concurrency distribution across Request Agents.
-   - Benchmark Scenarios 1, 3, and 5.
-   - Agent and simulation REST APIs and RBAC enforcement.
-9. **`tests/test_customer_agent.py` (3 tests)**:
-   - Synthetic request generation across all 4 services.
-   - Incomplete payload generation.
-   - Correction resubmission workflow.
-10. **`tests/test_intake_agent.py` (4 tests)**:
-    - Cheque book request classification.
-    - Leaf selection validation and `NEEDS_CORRECTION`.
-    - Security card replacement human review referral.
-    - Address completeness validation.
-11. **`tests/test_verification_agent.py` (3 tests)**:
-    - Active account prerequisite verification.
-    - Account application referral to `HUMAN_REVIEW`.
-    - Account ownership mismatch rejection.
-12. **`tests/test_request_agent.py` (3 tests)**:
-    - RequestAgent pool initialization.
-    - Single-request exclusive ownership enforcement.
-    - Task completion and worker release.
-13. **`tests/test_service_agent.py` (3 tests)**:
-    - Skill-based request acceptance.
-    - Unverified request rejection.
-    - Fulfillment execution and simulated dispatch metadata.
-14. **`tests/test_supervisor_agent.py` (3 tests)**:
-    - Operational health report generation.
-    - System load ratio calculation with active workers.
-15. **`tests/test_bank_dashboard.py` (13 tests)**:
-    - Real database metric aggregations, search, and filtering.
-    - Human review approval, rejection, and escalation workflows.
-    - Request correction workflows and customer directory.
-16. **`tests/test_customer_dashboard.py` (14 tests)**:
-    - Customer dashboard metrics, synthetic accounts, and 4 service forms.
-    - Data isolation and request correction resubmissions.
-17. **`tests/test_auth.py` (20 tests)**:
-    - Argon2id password hashing and complexity validation.
-    - Customer and employee authentication, JWT tokens, and revocation.
-18. **`tests/test_database.py` (12 tests)**:
-    - PostgreSQL connectivity, tables, and relationships.
-19. **`tests/test_security_hardening.py` (14 tests)**:
-    - Customer profile and service request cross-tenant data isolation.
-    - Role-based boundaries (employees blocked from admin endpoints, supervisors permitted monitoring).
-    - JWT token signature and expiration rejection.
-    - Password authentication, Argon2id enforcement, and zero plaintext exposure.
-    - AES-256-GCM encryption accuracy, random nonces, and corrupted ciphertext handling.
-    - User self-role escalation prevention.
-    - Audit log generation for critical events and regex sanitization of credentials.
-    - Malformed and credential-bearing RabbitMQ message rejections.
-    - HTTP 413 maximum payload size limit and defensive HTTP security headers.
-20. **`tests/test_failure_recovery.py` (16 tests)**:
-    - Agent heartbeat emission and freshness timestamp tracking.
-    - Unresponsive agent detection after missed heartbeat timeout.
-    - Automatic request recovery, version incrementing, and reallocation to healthy Request Agent.
-    - Stale worker anti-zombie protection (older assignment versions strictly cannot complete reassigned requests).
-    - Mathematical precision of exponential backoff delays (2s, 4s, 8s capped at 30s).
-    - Retry limit exhaustion escalating tasks to `HUMAN_REVIEW` without data loss or premature rejection.
-    - Deterministic non-retryable error classification (e.g. invalid leaves, closed accounts).
-    - Circuit breaker state transitions (`CLOSED` -> `OPEN` -> `HALF_OPEN` -> `CLOSED`).
-    - Circuit breaker fail-fast rejections when `OPEN`.
-    - Concurrency competition: atomic single-ownership guarantees.
-    - Duplicate message deduplication preventing repeated task execution.
-    - Staff supervisor recovery endpoints (`retry`, `reassign`, `reset`, `pause/resume`).
-    - Customer RBAC isolation (customers forbidden with `HTTP 403` on all recovery endpoints).
-    - Customer reassurance messaging on delayed requests without technical error exposure.
-    - Audit log persistence across all automated and manual recovery events.
-21. **`tests/test_unity_export.py` (9 tests)**:
-    - Pydantic schema validation for `SimulationManifestExport` (strict `schema_version == "1.0.0"`).
-    - 8-stage workflow status mappings (`STAGE_1_CUSTOMER` through `STAGE_8_FINISHED`).
-    - Deterministic multi-tick benchmark replay generation with timeout and supervisor failover events.
-    - Atomic file output guarantees using `.tmp` write and atomic replace.
-    - Live database state extraction and agent telemetry mapping.
-    - FastAPI manifest, snapshot, and atomic export endpoint validation.
-    - Role-based access control protecting simulation endpoints from unauthorized access (`HTTP 403`).
-22. **`tests/test_federation.py` (11 tests)**:
-    - F1: Bengaluru to Chennai authorized cross-branch account status confirmation.
-    - F2: Bengaluru to Hyderabad authorized customer KYC verification.
-    - F3: Rejection of invalid/unauthorized branch service credentials (`401 Unauthorized`).
-    - F4: Rejection of out-of-scope information queries (`403 Forbidden`).
-    - F5: Anti-replay enforcement rejecting duplicate UUID correlation IDs (`409 Conflict`).
-    - F6: Graceful fallback and error reporting when destination branch database is offline.
-    - REST endpoint tests for `/api/federation/exchange`, `/branches`, `/statistics`, and `/events`.
-    - Customer RBAC isolation forbidding non-staff users from accessing federation gateways (`HTTP 403`).
-23. **`tests/test_performance_evaluator.py` (3 tests)**:
-    - Lightweight process CPU and memory resource sampling validation.
-    - Single-run benchmark execution computing throughput, latency, and agent utilization metrics.
-    - CSV and JSON experimental export integrity and summary statistics verification.
-
----
-
-## 4. Phase 7: Security Hardening & Data Protection Architecture
-
-BankFlow AI implements enterprise-grade security hardening across all layers:
-- **Argon2id Hashing**: Credentials verified using state-of-the-art Argon2id hashing algorithms.
-- **AES-256-GCM Field Encryption**: Sensitive synthetic banking fields encrypted at the application boundary prior to database storage, using 256-bit keys and 12-byte random nonces.
-- **4-Tier RBAC**: `CUSTOMER`, `BANK_EMPLOYEE`, `SUPERVISOR`, and `ADMINISTRATOR` roles with strict route dependencies.
-- **Defensive HTTP Middleware**: Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`) and a 2 MB request body limit returning `HTTP 413`.
-- **Sanitized Audit Logging**: Real-time redaction policy replacing passwords, tokens, Bearer headers, and secrets with `[REDACTED_BY_SECURITY_POLICY]`.
-- **Frontend Security Integration**: Session expiration listener on `HTTP 401` dispatching `bankflow:auth_expired`, with dedicated `AdminManagementTab` for administrators.
-
----
-
-## 5. Phase 8: Agent Failure Recovery & Fault Tolerance Architecture
-
-Phase 8 equips the BankFlow AI system with an autonomous self-healing operational layer:
-- **6-State Health Registry**: `HEALTHY`, `IDLE`, `BUSY`, `UNRESPONSIVE`, `FAILED`, and `RECOVERING` tracking heartbeats, retries, and task execution latencies.
-- **Atomic Concurrency & Version Guarding**: Every reassignment increments `assignment_version`. Late/zombie worker completions are strictly rejected by version checks.
-- **Exponential Backoff Retry Engine**: Automatic retries using formula `initial_delay * (2 ^ (attempt - 1))` (2s, 4s, 8s) up to 3 attempts, with non-retryable business failure classification.
-- **Human Review Escalation**: Requests exceeding retry limits escalate to `HUMAN_REVIEW` with full audit logs and notifications; requests are never silently discarded.
-- **Circuit Breaker for Broker Disruptions**: Stateful `CLOSED`, `OPEN`, and `HALF_OPEN` protection for RabbitMQ, preventing cascade thread blocking and ensuring database outbox durability.
-- **Supervisor Recovery Dashboard**: Real-time health metrics, recent failure records, and interactive controls to inspect heartbeats, retry tasks, reassign workers, and reset circuit breakers.
-- **Chaos Engineering Harness**: Administrative controls to simulate crashes, stale heartbeats, broker outages, and retry exhaustion for continuous resilience validation.
-
----
+The test runner uses separate PostgreSQL test databases and a separate RabbitMQ vhost. On 20 November 2026, all **194 tests passed**. The smoke test exercises the live stack with synthetic data and restarts the backend and worker to verify persistence. Port numbers are read from the ignored `.env` file.
 
 ## 6. Phase 9: Unity 2D Multi-Agent Visualization Dashboard Architecture
 

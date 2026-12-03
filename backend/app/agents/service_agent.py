@@ -95,7 +95,7 @@ class ServiceAgent(BaseBankingAgent):
 
         if request.service_type == ServiceType.CHEQUE_BOOK:
             fulfillment_record["dispatch_tracking_number"] = f"SYN-POST-{request.request_id}"
-            fulfillment_record["leaves_dispatched"] = payload.get("number_of_leaves", 25)
+            fulfillment_record["leaves_dispatched"] = payload.get("cheque_leaves", payload.get("number_of_leaves", 25))
 
         elif request.service_type == ServiceType.DEBIT_CARD_REPLACEMENT:
             fulfillment_record["synthetic_card_reference"] = f"SYN-CARD-{request.request_id[-5:]}"
