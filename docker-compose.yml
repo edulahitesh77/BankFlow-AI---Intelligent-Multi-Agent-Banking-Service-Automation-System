@@ -1,0 +1,176 @@
+x-runtime: &runtime
+  image: bankflow-phase11:local
+  pull_policy: never
+  restart: unless-stopped
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    rabbitmq: {condition: service_healthy}
+  healthcheck: {disable: true}
+
+x-pool: &pool
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Run scripts/setup_local.py}
+  REQUEST_AGENTS: ${REQUEST_AGENTS:-3}
+  DEMO_ENABLED: ${DEMO_ENABLED:-true}
+
+x-api: &api
+  <<: *pool
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?}
+  FEDERATION_GATEWAY_SECRET: ${FEDERATION_GATEWAY_SECRET:?}
+  BLR_BRANCH_SECRET: ${BLR_BRANCH_SECRET:?}
+  CHE_BRANCH_SECRET: ${CHE_BRANCH_SECRET:?}
+  HYD_BRANCH_SECRET: ${HYD_BRANCH_SECRET:?}
+  DEMO_CUSTOMER_PASSWORD: ${DEMO_CUSTOMER_PASSWORD:-}
+  DEMO_EMPLOYEE_PASSWORD: ${DEMO_EMPLOYEE_PASSWORD:-}
+  DEMO_SUPERVISOR_PASSWORD: ${DEMO_SUPERVISOR_PASSWORD:-}
+  DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bankflow
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      POSTGRES_DB: bankflow_ai
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bankflow", "-d", "bankflow_ai"]
+      interval: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    ports: ["127.0.0.1:${RABBITMQ_MANAGEMENT_HOST_PORT:-15672}:15671"]
+    volumes:
+      - secure_rabbit:/var/lib/rabbitmq
+      - ./docker/rabbitmq.conf:/etc/rabbitmq/conf.d/90-bankflow.conf:ro
+      - ./.phase11/rabbitmq:/tls:ro
+      - ./.phase11/ca.pem:/ca.pem:ro
+      - ./.phase11/definitions.json:/definitions.json:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_running"]
+      interval: 5s
+      retries: 20
+
+  migrate:
+    image: bankflow-phase11:local
+    build: ./backend
+    command: python -m app.migrate_databases
+    healthcheck: {disable: true}
+    environment:
+      <<: *api
+      DB_HOST: postgres
+      DB_USER: bankflow
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      BRANCH_DEMO_CUSTOMER_PASSWORD: ${BRANCH_DEMO_CUSTOMER_PASSWORD:-}
+      BRANCH_DEMO_EMPLOYEE_PASSWORD: ${BRANCH_DEMO_EMPLOYEE_PASSWORD:-}
+    volumes: ["./.phase11/roles.json:/roles.json:ro","./.phase11/bootstrap.json:/bootstrap.json:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  backend:
+    <<: *runtime
+    environment: *api
+    env_file: [.phase11/main_observer.env, .phase11/controls.env]
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --ssl-certfile /tls/cert.pem --ssl-keyfile /tls/key.pem --no-access-log --log-level warning
+    volumes: ["./.phase11/keys-api:/keys:ro", "./.phase11/ca.pem:/ca.pem:ro", "./.phase11/backend:/tls:ro"]
+    healthcheck:
+      test: ["CMD","curl","-fsS","--cacert","/ca.pem","https://backend:8000/health/database"]
+      interval: 5s
+      retries: 20
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      BANKFLOW_BROWSER_MODE: ${BANKFLOW_BROWSER_MODE:-http}
+    ports: ["127.0.0.1:${FRONTEND_HOST_PORT:-3001}:443"]
+    volumes: ["./.phase11/frontend:/tls:ro", "./.phase11/ca.pem:/ca.pem:ro"]
+    depends_on:
+      backend: {condition: service_healthy}
+
+  tests:
+    <<: *runtime
+    profiles: ["test"]
+    restart: "no"
+    env_file: [.phase11/test_consumer.env, .phase11/controls.env]
+    environment:
+      <<: *api
+      BRANCH_DEMO_CUSTOMER_PASSWORD: ${BRANCH_DEMO_CUSTOMER_PASSWORD:-}
+      BRANCH_DEMO_EMPLOYEE_PASSWORD: ${BRANCH_DEMO_EMPLOYEE_PASSWORD:-}
+    volumes: ["./tests:/app/tests:ro", "./pytest.ini:/app/pytest.ini:ro", "./.phase11/keys-test:/keys:ro", "./.phase11/ca.pem:/ca.pem:ro"]
+    command: python -m pytest tests -q
+
+  agent-worker:
+    <<: *runtime
+    env_file: .phase11/main_consumer.env
+    environment: *pool
+    command: python -m app.messaging.worker
+    volumes: ["./.phase11/keys-main:/keys:ro", "./.phase11/ca.pem:/ca.pem:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","test -f /tmp/ready && find /tmp/ready -mmin -1 | grep -q ready"]
+      interval: 15s
+      retries: 4
+
+  dispatch-main:
+    <<: *runtime
+    env_file: .phase11/main_dispatcher.env
+    command: python -m app.live.dispatch
+    volumes: ["./.phase11/ca.pem:/ca.pem:ro"]
+
+  blr001:
+    <<: *runtime
+    env_file: .phase11/blr001_consumer.env
+    environment: *pool
+    command: python -m app.messaging.worker
+    volumes: ["./.phase11/keys-blr001:/keys:ro", "./.phase11/ca.pem:/ca.pem:ro", "./.phase11/blr001:/tls:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","test -f /tmp/ready && find /tmp/ready -mmin -1 | grep -q ready"]
+      interval: 15s
+      retries: 4
+
+  dispatch-blr001:
+    <<: *runtime
+    env_file: .phase11/blr001_dispatcher.env
+    command: python -m app.live.dispatch
+    volumes: ["./.phase11/ca.pem:/ca.pem:ro"]
+
+  che001:
+    <<: *runtime
+    env_file: .phase11/che001_consumer.env
+    environment: *pool
+    command: python -m app.messaging.worker
+    volumes: ["./.phase11/keys-che001:/keys:ro", "./.phase11/ca.pem:/ca.pem:ro", "./.phase11/che001:/tls:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","test -f /tmp/ready && find /tmp/ready -mmin -1 | grep -q ready"]
+      interval: 15s
+      retries: 4
+
+  dispatch-che001:
+    <<: *runtime
+    env_file: .phase11/che001_dispatcher.env
+    command: python -m app.live.dispatch
+    volumes: ["./.phase11/ca.pem:/ca.pem:ro"]
+
+  hyd001:
+    <<: *runtime
+    env_file: .phase11/hyd001_consumer.env
+    environment: *pool
+    command: python -m app.messaging.worker
+    volumes: ["./.phase11/keys-hyd001:/keys:ro", "./.phase11/ca.pem:/ca.pem:ro", "./.phase11/hyd001:/tls:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","test -f /tmp/ready && find /tmp/ready -mmin -1 | grep -q ready"]
+      interval: 15s
+      retries: 4
+
+  dispatch-hyd001:
+    <<: *runtime
+    env_file: .phase11/hyd001_dispatcher.env
+    command: python -m app.live.dispatch
+    volumes: ["./.phase11/ca.pem:/ca.pem:ro"]
+
+volumes:
+  postgres_data:
+  secure_rabbit:
