@@ -3,12 +3,12 @@
 ## Set up before class
 
 1. Start Docker Desktop. In Terminal in the project folder, run the command below. Windows users can use [PowerShell](../DEPLOYMENT.md#windows).
-2. Follow the [browser trust steps](../DEPLOYMENT.md#browser-trust). Open the HTTPS URL printed by setup, then `/bank/login`. Check `/health/database` if startup seems slow.
+2. Open the printed localhost URL in Chrome, then `/bank/login`. Check `/health/database` if startup seems slow.
 3. Off screen, sign in as `demo_supervisor` using `DEMO_SUPERVISOR_PASSWORD` from the private `.env`. Never project secrets. In a separate browser profile, optionally sign in to the customer portal as `demo_customer`.
 4. Select **AI Workflow Visualizer → Demo Mode** and **Bengaluru · BLR001**. Check **LIVE**, the worker report time and the actual number of healthy agents. If no controls are visible, check the role, branch, teaching flag and development environment.
 
 ```bash
-python3 scripts/setup_local.py && docker compose up -d --build
+bash start_mac.command
 ```
 
 Explain the experiment in one sentence. “Each rule-based agent reads an authorized event and the current request, makes a bounded decision and records what the next agent may do.”

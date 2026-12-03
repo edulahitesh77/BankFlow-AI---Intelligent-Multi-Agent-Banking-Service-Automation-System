@@ -1,6 +1,7 @@
 """Live acceptance run. Only the --outage option stops services in this Compose project."""
 
 import json
+import os
 import ssl
 import sys
 import subprocess
@@ -10,7 +11,12 @@ from urllib.error import HTTPError
 from smoke_test import ROOT, configuration
 
 cfg = configuration()
-base = "https://localhost:" + cfg["FRONTEND_HOST_PORT"] + "/api"
+base = (
+    os.environ.get("BANKFLOW_BROWSER_MODE", cfg.get("BANKFLOW_BROWSER_MODE", "http"))
+    + "://localhost:"
+    + cfg["FRONTEND_HOST_PORT"]
+    + "/api"
+)
 tls = ssl.create_default_context(cafile=str(ROOT / ".phase11/ca.pem"))
 
 

@@ -1,34 +1,44 @@
-// Optional local smoke with Playwright and installed Chrome. Pin only the generated leaf.
+// Optional local smoke with Playwright and installed Chrome. Uses normal browser trust.
 const { chromium } = require("playwright");
 const fs = require("node:fs");
-const crypto = require("node:crypto");
+
 const cfg = Object.fromEntries(
   fs
     .readFileSync(".env", "utf8")
     .split(/\r?\n/)
     .map((s) => s.split("=")),
 );
-const cert = new crypto.X509Certificate(
-  fs.readFileSync(".phase11/frontend/cert.pem"),
-);
-const pin = crypto
-  .createHash("sha256")
-  .update(cert.publicKey.export({ type: "spki", format: "der" }))
-  .digest("base64");
+const mode =
+  process.env.BANKFLOW_BROWSER_MODE || cfg.BANKFLOW_BROWSER_MODE || "http";
 (async () => {
   const browser = await chromium.launch({
     channel: "chrome",
-    args: ["--ignore-certificate-errors-spki-list=" + pin],
   });
   try {
     const page = await browser.newPage({
       viewport: { width: 1280, height: 800 },
     });
     const errors = [];
+    let monitoring = false;
+    page.on("websocket", (socket) => {
+      if (
+        socket
+          .url()
+          .startsWith(
+            (mode === "https" ? "wss" : "ws") +
+              "://localhost:" +
+              cfg.FRONTEND_HOST_PORT +
+              "/ws/agents/monitoring",
+          )
+      )
+        socket.on("framereceived", () => {
+          monitoring = true;
+        });
+    });
     page.on("pageerror", (e) => errors.push(e.name));
     page.setDefaultTimeout(40000);
     await page.goto(
-      "https://localhost:" + cfg.FRONTEND_HOST_PORT + "/bank/login",
+      mode + "://localhost:" + cfg.FRONTEND_HOST_PORT + "/bank/login",
     );
     await page
       .getByPlaceholder("Employee ID or username")
@@ -49,6 +59,19 @@ const pin = crypto
         throw Error("Overflow " + name);
     };
     await click("AI Workflow Visualizer");
+    const me = () =>
+      page.evaluate(async () => (await fetch("/api/auth/me")).status);
+    const cookie = (await page.context().cookies()).find(
+      (c) => c.name === "bankflow_access_token",
+    );
+    if (
+      !cookie?.httpOnly ||
+      !cookie.secure ||
+      cookie.sameSite !== "Lax" ||
+      (await me()) !== 200
+    )
+      throw Error("Cookie continuity");
+    console.log("Chrome cookie-only session passed");
     await click("Start lesson");
     await page
       .getByRole("button", { name: /v0.*COMPLETED/i })
@@ -178,6 +201,41 @@ const pin = crypto
     await click("Mesa & replay");
     await page.getByText("Database schematic").first().waitFor();
     await page.waitForTimeout(1500);
+    if (!monitoring) throw Error("No live monitoring frame");
+    await click("Log Out");
+    await page.locator("input[type=password]").waitFor();
+    if (
+      (await me()) !== 401 ||
+      (await page.context().cookies()).some(
+        (c) => c.name === "bankflow_access_token",
+      )
+    )
+      throw Error("Logout");
+    for (const role of ["CUSTOMER", "EMPLOYEE", "ADMIN"]) {
+      const customer = role === "CUSTOMER";
+      await page.goto(
+        mode +
+          "://localhost:" +
+          cfg.FRONTEND_HOST_PORT +
+          (customer ? "/customer/login" : "/bank/login"),
+      );
+      await page
+        .getByPlaceholder(customer ? /john_doe/ : "Employee ID or username")
+        .fill("demo_" + role.toLowerCase());
+      await page
+        .locator("input[type=password]")
+        .fill(cfg["DEMO_" + role + "_PASSWORD"]);
+      await page.locator("button[type=submit]").click();
+      const exit = page
+        .getByText(customer ? "Sign Out" : "Log Out", { exact: true })
+        .first();
+      await exit.waitFor();
+      if ((await me()) !== 200) throw Error(role + " session");
+      await exit.click();
+      await page.locator("input[type=password]").waitFor();
+      if ((await me()) !== 401) throw Error(role + " logout");
+      console.log(role, "login and logout passed");
+    }
     if (errors.length) throw Error(errors.join(","));
     console.log(
       "Chrome: supervisor login, normal workflow, agent inspection, Mesa view, replay export, recovery, encrypted tamper rejection, federation passed.",

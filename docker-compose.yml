@@ -84,7 +84,9 @@ services:
   frontend:
     build: ./frontend
     restart: unless-stopped
-    ports: ["127.0.0.1:${FRONTEND_HOST_PORT:-3000}:443"]
+    environment:
+      BANKFLOW_BROWSER_MODE: ${BANKFLOW_BROWSER_MODE:-http}
+    ports: ["127.0.0.1:${FRONTEND_HOST_PORT:-3001}:443"]
     volumes: ["./.phase11/frontend:/tls:ro", "./.phase11/ca.pem:/ca.pem:ro"]
     depends_on:
       backend: {condition: service_healthy}

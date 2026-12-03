@@ -6,7 +6,7 @@ Use fictional data only. The local Docker host, its private network, PostgreSQL 
 |---|---|
 | Passwords and sessions | Argon2id stored hashes. JWT signature, expiry, active user, current role and persisted revocations are checked. Run the customer and staff login, logout and restart checks in `scripts/smoke_test.py`. |
 | Access | Customers see their own records. Bank employees inspect operations and may request information or refer work. Human approval requires supervisor or administrator privileges. Classroom writes also require development mode and `DEMO_ENABLED=true`. Administration requires an administrator. |
-| Entry points | HTTPS and WSS via loopback Nginx with verified upstream TLS, body limit and security headers. The browser uses secure cookies and a bearer token held in local storage. Monitoring sends the token as a WebSocket subprotocol. An untrusted browser extension or script could access local storage. |
+| Entry points | Unencrypted HTTP/WS by default or optional HTTPS/WSS via loopback Nginx with verified upstream TLS, body limit and security headers. The browser uses secure cookies and a bearer token held in local storage. Monitoring sends the token as a WebSocket subprotocol. An untrusted browser extension or script could access local storage. |
 | Abuse controls | Account login attempts are rate-limited in process memory. Service-specific input validation and fixed validation errors minimize echoed data. This local limiter resets on restart. |
 | Sensitive fields | AES-256-GCM protects selected request fields such as address, applicant name, email, phone and notes. Display and lookup fields in other tables may remain readable. Only submit synthetic data. |
 | [Agent protocol](docs/MESSAGE_ENCRYPTION_AND_SECURITY.md) | Recipient AES keys, signed envelopes, exact payload policies and authenticated OpenSSL/Pika connections. The UI shows negotiated TLS from the worker or per-delivery socket. |
@@ -15,7 +15,7 @@ Use fictional data only. The local Docker host, its private network, PostgreSQL 
 
 ## Accounts and network
 
-Only the HTTPS portal and HTTPS broker management service are published, both on loopback. AMQPS requires a trusted server certificate and DNS name. RabbitMQ authenticates clients by password, without mutual TLS. Each dispatcher can publish only to its pool's live exchange. Consumers read only its live queues. The observer is distinct and cannot publish. The isolated test vhost permits topology creation. A local administrator manages the broker.
+Only the local portal and HTTPS broker management service are published, both on loopback. AMQPS requires a trusted server certificate and DNS name. RabbitMQ authenticates clients by password, without mutual TLS. Each dispatcher can publish only to its pool's live exchange. Consumers read only its live queues. The observer is distinct and cannot publish. The isolated test vhost permits topology creation. A local administrator manages the broker.
 
 PostgreSQL traffic uses password authentication **without TLS** inside the private Compose network. Database `CONNECT` permissions separate live pools. Each dispatcher has limited outbox delivery updates and runtime telemetry access. Branch execution roles have access to their own business tables. Internal RabbitMQ diagnostic and metrics listeners are not exposed on the host. Do not put untrusted containers on this network.
 

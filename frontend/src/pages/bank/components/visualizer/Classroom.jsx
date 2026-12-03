@@ -162,7 +162,9 @@ function Security({ data, disabled }) {
     [
       "Browser HTTPS",
       location.protocol === "https:" ? verified : "DISABLED",
-      location.protocol,
+      location.protocol === "https:"
+        ? "HTTPS / WSS"
+        : "Loopback HTTP / WS · unencrypted",
     ],
     [
       "RabbitMQ transport",
@@ -481,7 +483,9 @@ export function Classroom({ view = "demo" }) {
               {data.active}/{data.agents.length} healthy
             </span>
             <span>
-              {data.runtime.worker?.tls || "TLS not verified"} ·{" "}
+              Browser{" "}
+              {location.protocol === "https:" ? "HTTPS" : "HTTP · unencrypted"}{" "}
+              · Broker {data.runtime.worker?.tls || "TLS not verified"} ·{" "}
               {clock(data.runtime.worker?.updated)}
             </span>
             {!showControls && (

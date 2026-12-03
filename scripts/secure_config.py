@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 
@@ -134,7 +135,31 @@ def setup():
         for line in (ROOT / ".env").read_text().splitlines()
         if "=" in line and not line.startswith("#")
     )
-    certificates("--renew" in sys.argv)
+    if shutil.which("openssl"):
+        certificates("--renew" in sys.argv)
+    else:
+        # Only the certificate generator runs in this offline helper.
+        subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "-v",
+                f"{STORE}:/work/.phase11",
+                "-v",
+                f"{ROOT / 'scripts'}:/work/scripts:ro",
+                "-w",
+                "/work/scripts",
+                "python:3.12-slim",
+                "python",
+                "-B",
+                "-c",
+                f"from secure_config import certificates; certificates({'--renew' in sys.argv})",
+            ],
+            check=True,
+        )
     definitions = dict(
         users=[], permissions=[], vhosts=[], exchanges=[], queues=[], bindings=[]
     )
@@ -302,7 +327,7 @@ def setup():
         ),
     )
     print(
-        f"Secure portal https://localhost:{env['FRONTEND_HOST_PORT']} · local CA .phase11/ca.pem"
+        f"Portal {os.getenv('BANKFLOW_BROWSER_MODE', env.get('BANKFLOW_BROWSER_MODE', 'http'))}://localhost:{env['FRONTEND_HOST_PORT']}"
     )
 
 

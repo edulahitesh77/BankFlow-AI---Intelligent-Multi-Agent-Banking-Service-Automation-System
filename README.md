@@ -2,15 +2,15 @@
 
 A local, synthetic university project about cooperation between rule-based agents. A customer can request a cheque book, replace a simulated debit card, update a fictional address or submit an account application for staff pre-screening. There are no real financial transactions, lending decisions, trained models or external bank integrations.
 
-## Start on macOS
+## Start the portable demo
 
-Start Docker Desktop and run this from the repository or extracted package with Python 3 and OpenSSL available.
+Extract into a private folder. Start Docker Desktop with Linux containers (Engine 28+ and Compose v2 or later). Install Python 3.10+ if missing. First startup needs internet. No host Python packages, OpenSSL, Node.js, PostgreSQL or RabbitMQ are required.
 
-```bash
-python3 scripts/setup_local.py && docker compose up -d --build
-```
+- On macOS double-click `start_mac.command` or run `bash start_mac.command` in the project folder.
+- On Windows double-click `start_windows.bat` or run `.\start_windows.bat` in PowerShell. Windows execution remains unverified.
+- Open the printed URL in Chrome. The default is [localhost:3001](http://localhost:3001). The launcher checks health, picks a free port when needed and opens the default browser. Stop with `docker compose stop` from the same folder.
 
-Setup prints the loopback HTTPS URL. It usually uses port 3000 or 3001. Before logging in, follow the [local certificate instructions](DEPLOYMENT.md#browser-trust). For Windows PowerShell, use the [Windows steps](DEPLOYMENT.md#windows). Setup creates private secrets and preserves an existing configuration and volumes. First startup downloads images and dependencies.
+Browser HTTP and WS are unencrypted and bound to loopback. Never tunnel or share this demo. Internal HTTPS and AMQPS remain encrypted. See [deployment and private logins](DEPLOYMENT.md) for optional HTTPS, passwords and data preservation.
 
 ## Present the project
 

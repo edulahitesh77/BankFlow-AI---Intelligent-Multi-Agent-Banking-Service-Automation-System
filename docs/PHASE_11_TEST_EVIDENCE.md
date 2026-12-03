@@ -2,6 +2,20 @@
 
 3 December 2026 · macOS on Apple Silicon · Docker Compose · PostgreSQL 16 · RabbitMQ 4 · Python 3.12 container · Vite production build · Chrome. All records are synthetic.
 
+## Portable browser mode
+
+Based on approved commit `71eb4fbb801e5f10e22e7fd8879eebe79a7ee167`. Earlier HTTPS screenshots and browser pinning results below are historical. The launcher and current Chrome check use no browser security exceptions.
+
+| Check | Observed on macOS |
+|---|---|
+| Startup and regression | Mac launcher, repeat start, Compose validation and Vite production build passed. Full pytest passed 229 tests with 94 existing warnings. All 60 pre-existing MAIN request rows through ID 61 remained present after startup. |
+| Loopback | `python3 scripts/portable_check.py` passed four checks for port choice, reservation, binding and HTTP routes including foreign Host and Origin refusal. The Mac's LAN IP did not accept a connection on port 3001. |
+| Chrome | `scripts/browser_check.cjs` ran with normal browser trust. All four demo roles signed in and out. Cookie-only identity checks passed with Secure, HttpOnly and SameSite=Lax. Chrome received WS monitoring frames. All 11 lessons, encrypted lab, recovery restart and replay export passed. |
+| Live services | `python3 scripts/smoke_test.py` and `python3 scripts/phase11_check.py` passed registration, four workflows, staff approval, signed HTTPS federation, isolation and rejection of altered encrypted messages. All three pools reported RabbitMQ TLS 1.3. |
+| Empty installation | A disposable stack with empty databases and container-generated certificates chose 3002 while 3001 was in use. HTTP login and signed federation completed in RUN-5812191d9ec64a1e. Switching that stack to HTTPS passed CA-verified portal smoke and WSS. No host trust changes. |
+
+Windows launcher execution and browsers other than Chrome remain unverified. The optional HTTPS check used a client trusting the local CA. The default HTTP/WS browser connection is unencrypted. Internal backend TLS verification and agent security remain enabled.
+
 ## Closure checks after independent review
 
 The parent is `55e1d99eed3a096e6cd3f9f097b55e99d45983c8`. Earlier results and screenshots below describe the reviewed implementation.

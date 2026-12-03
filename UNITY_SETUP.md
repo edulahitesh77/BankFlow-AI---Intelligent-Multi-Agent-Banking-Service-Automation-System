@@ -12,7 +12,7 @@ The optional Unity project is in `unity-dashboard`. Its read-only data source is
 
 ## Live monitoring
 
-Start the [local stack](DEPLOYMENT.md). In `SimulationCoreManagers → NetworkManager` set **Base Url** to the printed HTTPS loopback origin. Choose **Pool** and optionally **Run Id**. Start the editor process with a short-lived staff bearer token in its private `BANKFLOW_UNITY_TOKEN` environment. For example, a trusted local operator may perform an ordinary staff login using a private client and pass the return value to the editor process in memory. Do not put tokens in scene files, shell history, recordings or screenshots. Unity needs to trust the local CA. Use exported replay when a managed machine cannot allow this.
+Enable [optional HTTPS](DEPLOYMENT.md#browser-trust) for live Unity. Portable HTTP supports exported replay. In `SimulationCoreManagers → NetworkManager` set **Base Url** to the printed HTTPS loopback origin. Choose **Pool** and optionally **Run Id**. Start the editor process with a short-lived staff bearer token in its private `BANKFLOW_UNITY_TOKEN` environment. For example, a trusted local operator may perform an ordinary staff login using a private client and pass the return value to the editor process in memory. Do not put tokens in scene files, shell history, recordings or screenshots. Unity needs to trust the local CA. Use exported replay when a managed machine cannot allow this.
 
 Select **Connect live**. The client polls `/api/bank/visualizer/live/<pool>/manifest` over HTTPS with redirects disabled. A failed connection leaves the panel unavailable. **Open recording** returns to the local file. There are no review or customer-write controls in Unity.
 

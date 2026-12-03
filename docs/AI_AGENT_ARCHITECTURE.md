@@ -4,7 +4,8 @@ An agent knows a task, some rules and the actions it is allowed to take. Its env
 
 ```mermaid
 flowchart LR
-    UI[React portals] -->|HTTPS and WSS| API[FastAPI]
+    UI[React portals] -->|Loopback HTTP and WS or optional TLS| Proxy[Nginx]
+    Proxy -->|Verified HTTPS and WSS| API[FastAPI]
     U[Unity viewer] -->|read only| API
     API --> M[(Portal PostgreSQL)]
     subgraph Live["Live execution in each pool"]

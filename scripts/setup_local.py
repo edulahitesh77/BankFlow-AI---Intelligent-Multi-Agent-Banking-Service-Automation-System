@@ -28,8 +28,8 @@ def main() -> int:
                 return False
 
     choices = {
-        "FRONTEND_HOST_PORT": range(3000, 3010),
-        "RABBITMQ_MANAGEMENT_HOST_PORT": range(15672, 15682),
+        "FRONTEND_HOST_PORT": range(3001, 15672),
+        "RABBITMQ_MANAGEMENT_HOST_PORT": range(15672, 65536),
     }
     ports = {}
     for name, candidates in choices.items():

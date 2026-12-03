@@ -23,7 +23,10 @@ def configuration() -> dict[str, str]:
 
 def main() -> None:
     config = configuration()
-    api = f"https://127.0.0.1:{config['FRONTEND_HOST_PORT']}"
+    mode = os.environ.get(
+        "BANKFLOW_BROWSER_MODE", config.get("BANKFLOW_BROWSER_MODE", "http")
+    )
+    api = f"{mode}://127.0.0.1:{config['FRONTEND_HOST_PORT']}"
 
     def call(path, method="GET", data=None, token=None):
         body = json.dumps(data).encode() if data is not None else None
@@ -206,7 +209,11 @@ def main() -> None:
     subprocess.run(
         ["node", str(ROOT / "scripts/ws_probe.mjs")],
         input=json.dumps(
-            {"port": config["FRONTEND_HOST_PORT"], "token": staff_tokens["EMPLOYEE"]}
+            {
+                "mode": mode,
+                "port": config["FRONTEND_HOST_PORT"],
+                "token": staff_tokens["EMPLOYEE"],
+            }
         ),
         env=dict(os.environ, NODE_EXTRA_CA_CERTS=str(ROOT / ".phase11/ca.pem")),
         text=True,
