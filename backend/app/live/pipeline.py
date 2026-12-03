@@ -157,6 +157,53 @@ def heartbeat(db, beat):
         )
 
 
+STAGES = {
+    "REQUEST_CREATED": S.NEW,
+    "REQUEST_CLASSIFIED": S.CLASSIFIED,
+    "REQUEST_ACCEPTED": S.QUEUED,
+    "VERIFICATION_COMPLETED": S.VERIFIED,
+    "REVIEW_APPROVED": S.CLASSIFIED,
+}
+
+
+def escalate_exhaustion(db, row):
+    """Fence only the current business stage, atomically with the dead letter."""
+    event = row["event"]
+    if event not in STAGES:
+        return "DELIVERY_FAILED"
+    r = (
+        db.query(Request)
+        .filter_by(request_id=row["request_id"], execution_mode="LIVE")
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if (
+        not r
+        or r.assignment_version != row["version"]
+        or r.request_status != STAGES[event]
+    ):
+        return "SUPERSEDED"
+    release(db, r, False)
+    mandatory = r.review_required or r.approved_version is not None
+    r.assignment_version += 1
+    r.approved_version = None
+    r.review_required = True
+    r.request_status = S.HUMAN_REVIEW
+    r.reason_code = "RETRY_LIMIT"
+    r.recovery_reason = f"DLQ:{row['id']}:{int(bool(mandatory))}"
+    db.info["cause"] = row["message_id"]
+    emit(db, r, "HUMAN_REVIEW_REQUIRED", SUPERVISOR, "RETRY_LIMIT")
+    AuditService.record_event(
+        db,
+        "RETRY_ESCALATED",
+        request_id=r.request_id,
+        description=f"Supervisor stopped {event}, delivery {row['id']}",
+        auto_commit=False,
+    )
+    return "ESCALATED_TO_HUMAN"
+
+
 def handle(db, m, retries):
     event = m["event"]
     recipient = m["recipient"]
@@ -178,14 +225,7 @@ def handle(db, m, retries):
         )
     if m["payload"] and m["payload"]["service_type"] != r.service_type.value:
         raise Rejected("SERVICE_MISMATCH")
-    expected = {
-        "REQUEST_CREATED": S.NEW,
-        "REQUEST_CLASSIFIED": S.CLASSIFIED,
-        "REQUEST_ACCEPTED": S.QUEUED,
-        "VERIFICATION_COMPLETED": S.VERIFIED,
-        "REVIEW_APPROVED": S.CLASSIFIED,
-    }
-    if event in expected and r.request_status != expected[event]:
+    if event in STAGES and r.request_status != STAGES[event]:
         raise Rejected("UNEXPECTED_STATE")
     rules = db.info.setdefault("rules", [])
     rules.append("Pool, version and stage")
@@ -206,6 +246,15 @@ def handle(db, m, retries):
         )
         if r.recovery_reason:
             q = q.filter(Agent.agent_code != r.recovery_reason)
+        if r.experiment == "concurrent" and r.run_id:
+            # Prior classroom runs may have left very uneven lifetime counts.
+            q = q.order_by(
+                text("""(SELECT count(*) FROM outbox o
+                JOIN requests t ON t.request_id=o.request_id WHERE t.run_id=:cohort
+                AND o.event='REQUEST_ACCEPTED' AND 'L.' || o.sender=agents.agent_code)""").bindparams(
+                    cohort=r.run_id
+                )
+            )
         if r.experiment == "FIFO":
             if (
                 db.query(Request.id)

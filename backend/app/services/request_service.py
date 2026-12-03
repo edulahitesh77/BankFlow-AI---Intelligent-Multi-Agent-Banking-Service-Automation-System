@@ -102,7 +102,7 @@ class RequestService:
                 validated = ChequeBookPayload(**payload)
             except Exception as e:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=422,
                     detail="Invalid fields for this service",
                 )
             validated_account_id = validated.account_id
@@ -114,7 +114,7 @@ class RequestService:
                 validated = DebitCardReplacementPayload(**payload)
             except Exception as e:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=422,
                     detail="Invalid fields for this service",
                 )
             validated_account_id = validated.account_id
@@ -126,7 +126,7 @@ class RequestService:
                 validated = AddressUpdatePayload(**payload)
             except Exception as e:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=422,
                     detail="Invalid fields for this service",
                 )
             validated_account_id = validated.account_id
@@ -136,7 +136,7 @@ class RequestService:
                 validated = AccountApplicationPayload(**payload)
             except Exception as e:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=422,
                     detail="Invalid fields for this service",
                 )
             validated_account_id = None

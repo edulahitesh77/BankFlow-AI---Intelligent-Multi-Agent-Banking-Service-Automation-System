@@ -227,7 +227,6 @@ export function Messages({ data, filter, setFilter, act, disabled, paused }) {
   const [trace, setTrace] = useState([]);
   useEffect(() => {
     setTrace([]);
-    setSelected(null);
   }, [filter]);
   useEffect(() => {
     if (trace.length === 0 || paused) return;
@@ -260,6 +259,32 @@ export function Messages({ data, filter, setFilter, act, disabled, paused }) {
           aria-label="Filter deliveries"
         />
       </div>
+      {data.requests
+        .filter(
+          (r) =>
+            r.request_status === "HUMAN_REVIEW" &&
+            r.reason_code === "RETRY_LIMIT",
+        )
+        .map((r) => (
+          <button
+            className={button + " mt-2"}
+            key={r.request_id}
+            onClick={() => {
+              setTrace([]);
+              setFilter(r.request_id);
+              setSelected(
+                data.messages.find(
+                  (x) =>
+                    x.request_id === r.request_id &&
+                    x.status === "DEAD_LETTER" &&
+                    x.version === r.assignment_version - 1,
+                )?.id,
+              );
+            }}
+          >
+            Staff action required · inspect retry limit · {r.request_id}
+          </button>
+        ))}
       {!m ? (
         <p className="text-slate-400 mt-4">No matching deliveries.</p>
       ) : (
@@ -373,13 +398,17 @@ export function Messages({ data, filter, setFilter, act, disabled, paused }) {
               .map((x) => pretty(x.outcome))
               .join(" → ") || "awaiting consumer"}
           </p>
-          {m.status === "DEAD_LETTER" && (
+          {m.status === "DEAD_LETTER" && m.result !== "RESTART_AUTHORIZED" && (
             <button
               disabled={disabled || !m.published}
               className={primary}
               onClick={() => act({ action: "replay", delivery: m.id })}
             >
-              Replay encrypted delivery
+              {["intake", "assignment", "verification", "service"].includes(
+                m.recipient,
+              )
+                ? "Authorize restart from intake"
+                : "Replay encrypted delivery"}
             </button>
           )}
         </>

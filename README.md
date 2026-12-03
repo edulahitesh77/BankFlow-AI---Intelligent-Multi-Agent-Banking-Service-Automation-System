@@ -16,7 +16,7 @@ Setup prints the loopback HTTPS URL. It usually uses port 3000 or 3001. Before l
 
 Open `/bank/login` at the printed URL. Sign in as `demo_supervisor` with `DEMO_SUPERVISOR_PASSWORD` from the private host `.env`. Choose **AI Workflow Visualizer → Demo Mode → Bengaluru → Start lesson**. Select an agent or a delivery to inspect the evidence. Choose **Replay trace** for events that finished too quickly to see.
 
-- [Walkthrough of all 11 lessons and the customer portal](docs/ACADEMIC_DEMONSTRATION_GUIDE.md)
+- [Ten-minute React presentation, all 11 lessons and the customer portal](docs/ACADEMIC_DEMONSTRATION_GUIDE.md)
 - [Viva questions and answers](docs/AI_VIVA_QUESTIONS_AND_ANSWERS.md)
 - [Initial audit](docs/PHASE_11_INITIAL_AUDIT.md), [test results and screenshots](docs/PHASE_11_TEST_EVIDENCE.md), [changed files](docs/PHASE_11_FILES.md)
 

@@ -59,7 +59,7 @@ def snapshot(db, run=None, summary=False):
         """SELECT request_id,service_type,request_status,assignment_version,
          approved_version,reason_code,run_id,experiment,federation_status,created_at,completed_at
          FROM requests WHERE execution_mode='LIVE' AND (:run IS NULL OR run_id=:run)
-         ORDER BY id DESC LIMIT 70""",
+         ORDER BY (reason_code='RETRY_LIMIT' AND request_status='HUMAN_REVIEW') IS TRUE DESC,id DESC LIMIT 70""",
         run=run,
     )
     data["messages"] = rows(
@@ -69,7 +69,7 @@ def snapshot(db, run=None, summary=False):
         o.envelope->>'kid' AS kid,r.service_type,r.run_id,extract(epoch FROM processed-created)*1000 AS latency_ms
         FROM outbox o LEFT JOIN requests r ON o.request_id=r.request_id
         WHERE (:run IS NULL OR r.run_id=:run) AND (event<>'AGENT_HEARTBEAT' OR created>now()-interval '1 minute')
-        ORDER BY o.id DESC LIMIT 200""",
+        ORDER BY (r.reason_code='RETRY_LIMIT' AND o.status='DEAD_LETTER' AND o.version=r.assignment_version-1) IS TRUE DESC,o.id DESC LIMIT 200""",
         run=run,
     )
     data["receipts"] = rows(

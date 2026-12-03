@@ -13,6 +13,19 @@ python3 scripts/setup_local.py && docker compose up -d --build
 
 Explain the experiment in one sentence. “Each rule-based agent reads an authorized event and the current request, makes a bounded decision and records what the next agent may do.”
 
+## Ten-minute classroom sequence
+
+Use React on the MacBook. Keep the Lesson selector in view and scroll down for evidence. Prepare a recorded trace in case a live dependency is unavailable and identify it as recorded before playing it.
+
+| Time | Show and explain |
+|---|---|
+| 0–1 min | Start lesson 1. The objective is to coordinate synthetic banking work while keeping sensitive decisions under staff control. The agents choose actions using explicit rules. They do not learn from these runs. |
+| 1–3 min | Open the six role tiles. Customer submits, Intake checks fields, Request takes exclusive ownership, Verification checks eligibility, Service checks the gate again and Supervisor watches for failures. Follow one input through rules, decision, reason and output. In lesson 2 switch Request instances. Idle owners used least within this run get preference. |
+| 3–4 min | Run lessons 4 and 5. Show the actual ciphertext, RabbitMQ receipt and next event. AES-256-GCM hides and authenticates the payload. Ed25519 verifies the sender's signature. Change a signed byte and show rejection without fulfillment. |
+| 4–6 min | Run lessons 6–8. Match the source, gateway and destination receipts. Bengaluru, Chennai and Hyderabad have separate pools. HMAC authenticates branch calls. Show the invalid signature and repeated nonce refusals. Identify function-level probes separately from live exchanges. |
+| 6–8 min | Lesson 9 injects a worker failure. Follow the new owner and version. Lesson 10 stops a lost-card request for a human. Explain why restarting intake after exhausted retries cannot grant service approval. |
+| 8–10 min | Start lesson 11. While it runs, distinguish live events, injected faults and recorded trace playback. Wait for both six-request cohorts, read their p95 latency and throughput, and compare owner occupancy. Report this run only. One small sequential experiment cannot establish a general winner. |
+
 ## Navigate a run
 
 Select a numbered lesson, then **Start lesson**. **Run again** gets a new ID. **Next lesson** changes the selection. **Pause view** freezes the screen while processing continues. **Reset view** clears the selection without deleting history. The branch fixtures are separate from the customer portal. Copy the run and request IDs if you want to find them later.
@@ -54,7 +67,7 @@ To exercise all four service specialists, use the ordinary portal with synthetic
 2. Choose **Unmodified message → Encrypt fixture**. The status is `HELD`. Show the allowed event, key ID, fresh nonce, ciphertext and 128-bit tag length. The secret keys are unavailable here.
 3. Click **Publish to RabbitMQ**. Open `REQUEST_CREATED` in the communication table. Read the actual actor, rule checks, ACK, seal/open durations and receipt. Follow classification through fulfillment.
 4. Repeat with **Modified ciphertext**, **Modified nonce** or **Invalid signature**. Each should fail signature validation. **Wrong encryption key** tests the GCM tag. **Unauthorized recipient** tests routing. **Future version** tests the business guard after opening the envelope.
-5. **Duplicate delivery** should increase duplicate suppression without adding a second effect. **Transient failure** retries. **Retry exhaustion** ends in a confirmed encrypted dead letter. Select that row and choose **Replay encrypted delivery** to restore the isolated fixture.
+5. **Duplicate delivery** should increase duplicate suppression without adding a second effect. **Transient failure** retries. **Retry exhaustion** ends in a confirmed encrypted dead letter. Select **Staff action required · inspect retry limit** and then **Authorize restart from intake**. Compare the old dead letter with the new version and its causation ID.
 6. Scroll to **Security evidence**. Read the evidence label and timestamp. The check selector distinguishes a password or JWT function test, an authorization dependency and a live HTTPS branch exchange. The login and protected-route smoke test covers actual endpoints.
 
 ## Inspect federation

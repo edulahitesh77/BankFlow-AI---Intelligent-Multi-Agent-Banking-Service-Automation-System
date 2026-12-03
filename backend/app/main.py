@@ -89,7 +89,7 @@ def create_application() -> FastAPI:
             and int(content_length) > settings.MAX_REQUEST_BODY_SIZE_BYTES
         ):
             return JSONResponse(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=413,
                 content={
                     "status": "error",
                     "detail": f"Request body exceeds maximum allowed size of {settings.MAX_REQUEST_BODY_SIZE_BYTES} bytes.",

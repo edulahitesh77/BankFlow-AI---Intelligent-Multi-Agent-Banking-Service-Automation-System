@@ -32,6 +32,7 @@ def receive(db, raw, group):
         .first()
     )
     params = dict(d=fingerprint, g=group, id=row["id"] if row else None)
+    authenticated = False
     try:
         start = time.perf_counter_ns()
         m = unseal(raw, group, ring(), db)
@@ -49,9 +50,19 @@ def receive(db, raw, group):
                 text("UPDATE outbox SET duplicates=duplicates+1 WHERE id=:id"), params
             )
         else:
+            authenticated = True
             db.info["rules"] = ["Signature, GCM and event policy", "Committed delivery"]
             with db.begin_nested():
                 actor, result = handle(db, m, row["retries"])
+                if m["reason"] == "AUTHORIZED_RESTART":
+                    db.execute(
+                        text("""UPDATE agent_failures SET recovery_status='RECOVERED',
+                        recovered_at=clock_timestamp() WHERE error_details IN
+                        (SELECT 'Delivery ' || id FROM outbox WHERE message_id=:cause
+                         AND request_id=:rid AND result='RESTART_AUTHORIZED')
+                        AND recovery_status='ESCALATED_TO_HUMAN'"""),
+                        dict(cause=m["causation_id"], rid=m["request_id"]),
+                    )
                 if row["result"] or row["retries"]:
                     db.execute(
                         text("""UPDATE agent_failures SET recovery_status='RECOVERED',
@@ -78,7 +89,7 @@ def receive(db, raw, group):
                 params,
             )
     except Exception as exc:
-        if not row or row["status"] != "DELIVERED":
+        if not authenticated or not row or row["status"] != "DELIVERED":
             raise
         capacity = isinstance(exc, Capacity)
         limit = 30 if capacity else settings.RABBITMQ_MAX_RETRIES
@@ -104,6 +115,7 @@ def receive(db, raw, group):
         if not capacity:
             logger.warning("Delivery %d failed (%s)", row["id"], type(exc).__name__)
         if dead:
+            from app.live.pipeline import escalate_exhaustion
             from app.models.failure_record import AgentFailure
             import uuid
 
@@ -113,7 +125,7 @@ def receive(db, raw, group):
                     request_code=row["request_id"],
                     failure_type="REPEATED_PROCESSING_FAILURE",
                     error_details=f"Delivery {row['id']}",
-                    recovery_status="ESCALATED_TO_HUMAN",
+                    recovery_status=escalate_exhaustion(db, row),
                 )
             )
     # Unknown input is never persisted verbatim, including malformed plaintext.

@@ -2,7 +2,24 @@
 
 3 December 2026 · macOS on Apple Silicon · Docker Compose · PostgreSQL 16 · RabbitMQ 4 · Python 3.12 container · Vite production build · Chrome. All records are synthetic.
 
-## What was run
+## Closure checks after independent review
+
+The parent is `55e1d99eed3a096e6cd3f9f097b55e99d45983c8`. Earlier results and screenshots below describe the reviewed implementation.
+
+| Check | Observation |
+|---|---|
+| Full pytest | 229 passed in 11.27 s, 94 warnings. Six new cases cover intake, assignment, approval delivery, verification, service and a notification after completion. HTTP 413 and 422 now use stable numeric codes. Remaining warnings concern the Starlette test client and Pika BlockingConnection. Allow for a transport migration before Pika 2.0 and avoid slow blocking callbacks. |
+| Build and setup | Compose configuration and production Vite build passed with a large-chunk advisory. An isolated disposable install with empty databases ran migrations, supervisor login and signed federation to completion (RUN-2187c9cbbd8b4e56). Existing volumes were retained. No schema change was needed. |
+| Live acceptance | All three branch pools, signed receipts, negative and replay checks, encrypted delivery, exclusive reassignment, human holds, database isolation and duplicate suppression passed. Exhaustion produced a confirmed dead letter, human hold and successful authorized intake restart. Portal smoke covered all four workflows, roles, WSS and restart persistence. |
+| Actual outages | Broker restart preserved RUN-39be7b0ad2c7476a. The Chennai outage denied RUN-0bff5bfea36e46ef. Reconciliation restored its receipt without reversing the rejection. |
+| Chrome | All 11 React lessons, six role inspectors, worker selection, encrypted lab, Recovery restart, replay export and Mesa view ran at 1280 × 800. The smoke script checks viewport width and leaves existing screenshots untouched. |
+| Unity | No compatible editor found. Eleven script links, scene ID, both recording schemas and the federation counts passed static checks. C# compilation, live polling and animation remain unverified. React is the primary demo. |
+
+Two intermediate live checks saw only one owner when workload sharing followed an injected failure. The sharing lesson now prefers idle workers used least in its own run. Acceptance tests sharing before the failure drill and still requires two distinct owners. Allow workers to recover before repeating the experiment.
+
+In RUN-e432e92115524912 both policies completed 6/6. FIFO measured 1,403 ms p95, 4.26 requests/s and 34.9% occupancy. Least-loaded measured 1,477 ms, 4.05 requests/s and 31.4%. These sequential local samples cannot establish superiority. PostgreSQL traffic is unencrypted inside the trusted local network. Use synthetic data only.
+
+## Earlier verification
 
 | Check | Observed result |
 |---|---|

@@ -715,6 +715,8 @@ class BankService:
         if req.request_status != RequestStatus.HUMAN_REVIEW:
             raise HTTPException(409, "Request is no longer awaiting review")
         if review_data.decision == ReviewDecision.REVIEW_COMPLETED:
+            if req.reason_code == "RETRY_LIMIT":
+                raise HTTPException(409, "Authorize restart from intake in Recovery first")
             from app.auth.dependencies import require_supervisor
             require_supervisor(current_employee.user)
         # 1. Create ReviewRecord

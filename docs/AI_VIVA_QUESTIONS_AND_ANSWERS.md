@@ -25,5 +25,6 @@ Try giving the short answer before opening the evidence.
 | Can the supervisor agent approve a lost card? | No. Only an authenticated human supervisor or administrator can approve the current version. Verification still runs. | Lesson 10 and the customer portal |
 | Is least-loaded scheduling better? | It shares work among idle agents. Compare measured latency, throughput and occupancy on identical workloads. A small run cannot establish a general advantage. | Lesson 11 |
 | What is P95? | It estimates the time below which 95% of samples finish. With six samples it is close to the slowest request. | Paired workload |
+| Does a restart approve the service? | No. Exhaustion releases the owner and invalidates approval. Staff authorize a new intake event linked to the encrypted dead letter. Verification and any required approval must succeed on the new version. A notification failure leaves completed work alone. |
 | What does Unity decide? | Nothing about banking. It shows recorded observations or polls the read-only API. Unknown historical state stays unknown. | Unity replay |
 | What would need more work beyond a classroom? | Stronger operational isolation, managed secrets, production auditing, tested backup and incident procedures, and performance evaluation at scale. | Security and limitations |

@@ -183,8 +183,8 @@ def main():
         "negative",
         "human",
         "incomplete",
-        "failure",
         "concurrent",
+        "failure",
         "FIFO",
     ):
         run = action("start", mode)["run"]
@@ -273,6 +273,7 @@ def main():
                 ),
             )
             assert d["messages"][0]["retries"] == 4
+            assert d["requests"][0]["request_status"] == "HUMAN_REVIEW"
             action("replay", delivery=d["messages"][0]["id"])
         if mode in ("success", "duplicate", "retry", "exhaust"):
             d = wait(run, complete)

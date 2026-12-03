@@ -227,3 +227,88 @@ def test_concurrent_service_delivery():
         assert replay.schema_version == "1.1.0"
         assert replay.total_ticks == len(data["messages"]) + 1
         assert all(e.encrypted for e in replay.events)
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        "REQUEST_CREATED",
+        "REQUEST_CLASSIFIED",
+        "REQUEST_ACCEPTED",
+        "VERIFICATION_COMPLETED",
+        "REVIEW_APPROVED",
+        "SERVICE_COMPLETED",
+    ],
+)
+def test_retry_limit(db_session, sample_customer_and_account, monkeypatch, event):
+    from app.live.pipeline import STAGES
+    from app.live.demo import replay
+    from app.messaging import worker
+    from fastapi import HTTPException
+
+    db = db_session
+    register(db)
+    r = request(db, *sample_customer_and_account)
+    r.request_status = STAGES.get(event, S.COMPLETED)
+    r.approved_version = 0
+    if event in ("REQUEST_ACCEPTED", "VERIFICATION_COMPLETED"):
+        owner = agent(db, wire.WORKERS[0])
+        owner.current_request_id = r.id
+        r.assigned_agent_id = owner.id
+    senders, groups, _ = wire.RULES[event]
+    wire.emit(db, r, event, next(iter(senders)))
+    db.flush()
+    row = (
+        db.execute(
+            text(
+                "UPDATE outbox SET retries=30,status='DELIVERED' WHERE request_id=:r AND recipient=:g RETURNING *"
+            ),
+            dict(r=r.request_id, g=groups[0]),
+        )
+        .mappings()
+        .one()
+    )
+
+    def fail(*args):
+        raise RuntimeError()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker, "handle", fail)
+        receive(db, wire.canonical(row["envelope"]), groups[0])
+    db.flush()
+    dead = (
+        db.execute(
+            text("UPDATE outbox SET published=now() WHERE id=:id RETURNING *"),
+            dict(id=row["id"]),
+        )
+        .mappings()
+        .one()
+    )
+    assert dead["status"] == "DEAD_LETTER" and dead["envelope"] == row["envelope"]
+    if event == "SERVICE_COMPLETED":
+        assert r.request_status == S.COMPLETED and r.assignment_version == 0
+        return
+    assert r.request_status == S.HUMAN_REVIEW and r.assignment_version == 1
+    assert (
+        r.assigned_agent_id is None and r.approved_version is None and r.review_required
+    )
+    if event in ("REQUEST_ACCEPTED", "VERIFICATION_COMPLETED"):
+        assert owner.current_request_id is None
+    assert (
+        db.execute(
+            text(
+                "SELECT count(*) FROM outbox WHERE cause=:c AND event='HUMAN_REVIEW_REQUIRED'"
+            ),
+            dict(c=row["message_id"]),
+        ).scalar()
+        == 2
+    )
+    replay(db, row["id"], 1)
+    assert r.request_status == S.NEW and r.review_required
+    fresh = db.execute(
+        text("SELECT envelope FROM outbox WHERE cause=:c AND event='REQUEST_CREATED'"),
+        dict(c=row["message_id"]),
+    ).scalar_one()
+    assert wire.unseal(wire.canonical(fresh), "intake", wire.ring(), db)["version"] == 1
+    with pytest.raises(HTTPException):
+        replay(db, row["id"], 1)

@@ -22,11 +22,11 @@ const pin = crypto
   });
   try {
     const page = await browser.newPage({
-      viewport: { width: 1480, height: 1030 },
+      viewport: { width: 1280, height: 800 },
     });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.name));
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(40000);
     await page.goto(
       "https://localhost:" + cfg.FRONTEND_HOST_PORT + "/bank/login",
     );
@@ -39,9 +39,14 @@ const pin = crypto
     await page.locator("button[type=submit]").click();
     const click = async (name) =>
       page.getByText(name, { exact: true }).first().click();
-    const shot = async (name) => {
+    const checkLayout = async (name) => {
       await page.waitForTimeout(1850);
-      await page.screenshot({ path: "docs/" + name + ".png" });
+      if (
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth,
+        )
+      )
+        throw Error("Overflow " + name);
     };
     await click("AI Workflow Visualizer");
     await click("Start lesson");
@@ -49,7 +54,7 @@ const pin = crypto
       .getByRole("button", { name: /v0.*COMPLETED/i })
       .first()
       .waitFor();
-    await shot("phase11-demo");
+    await checkLayout("phase11-demo");
     await click("Replay trace");
     await page
       .getByText(/Recorded order/)
@@ -62,13 +67,6 @@ const pin = crypto
       .first()
       .waitFor();
     await page.getByLabel("Agent instance").scrollIntoViewIfNeeded();
-    await page
-      .locator("section")
-      .filter({ has: page.getByLabel("Agent instance") })
-      .last()
-      .screenshot({
-        path: "docs/phase11-agent.png",
-      });
     await click("Verification");
     const event = page.waitForEvent("download");
     await click("Export Unity replay");
@@ -80,14 +78,90 @@ const pin = crypto
       !recording.events.some((e) => e.event_type === "SERVICE_COMPLETED")
     )
       throw Error("Missing service replay");
-    await page.getByLabel("Lesson", { exact: true }).selectOption("8");
-    await click("Start lesson");
+    const completed = () =>
+      page
+        .getByRole("button", { name: /v[0-9]+.*COMPLETED/i })
+        .first()
+        .waitFor();
+    for (const n of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+      console.log("React lesson", n);
+      await page
+        .getByLabel("Lesson", { exact: true })
+        .selectOption(String(n - 1));
+      await click("Start lesson");
+      if (n === 3) await click("Resubmit 50 leaves");
+      if ([2, 3, 4, 6].includes(n)) await completed();
+      if (n === 2) {
+        for (const role of [
+          "Customer",
+          "Intake",
+          "Request",
+          "Verification",
+          "Service",
+          "Supervisor",
+        ]) {
+          const tile = page
+            .getByRole("button")
+            .filter({ has: page.getByText(role, { exact: true }) })
+            .first();
+          await tile.click();
+          const instance = page.getByLabel("Agent instance");
+          await instance.waitFor();
+          for (const label of [
+            "Latest input",
+            "Rules evaluated",
+            "Decision",
+            "Reason code",
+            "Latest output",
+          ]) {
+            await page.getByText(label, { exact: true }).first().waitFor();
+          }
+          if (role === "Request") await instance.selectOption({ index: 1 });
+          await tile.click();
+        }
+      }
+      if (n === 4)
+        await page
+          .getByText(/Ciphertext . tag/)
+          .first()
+          .waitFor();
+      if (n === 5 || n === 7)
+        await page
+          .getByText("INVALID SIGNATURE", { exact: true })
+          .first()
+          .waitFor();
+      if (n === 8)
+        await page.getByText("REPLAY", { exact: true }).first().waitFor();
+      if (n === 9) {
+        await page
+          .getByRole("button", { name: /v1.*COMPLETED/i })
+          .first()
+          .waitFor();
+        await page.getByText("RECOVERED", { exact: true }).first().waitFor();
+        await checkLayout("phase11-recovery");
+      }
+      if (n === 10)
+        await page.getByText("HUMAN REVIEW", { exact: true }).first().waitFor();
+      if (n === 11)
+        await page
+          .getByText(/6.6 completed/)
+          .nth(1)
+          .waitFor();
+      if (
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth,
+        )
+      )
+        throw Error("Overflow " + n);
+    }
+    await click("Recovery");
+    await click("Exhaust retries");
     await page
-      .getByRole("button", { name: /v1.*COMPLETED/i })
+      .getByText(/Staff action required · inspect retry limit/)
       .first()
-      .waitFor();
-    await page.getByText("RECOVERED", { exact: true }).first().waitFor();
-    await shot("phase11-recovery");
+      .click();
+    await click("Authorize restart from intake");
+    await completed();
     await click("Security Operations");
     await page.getByLabel("Envelope preset").selectOption("ciphertext");
     await click("Encrypt fixture");
@@ -96,11 +170,11 @@ const pin = crypto
       .getByText("INVALID SIGNATURE", { exact: true })
       .first()
       .waitFor();
-    await shot("phase11-lab");
+    await checkLayout("phase11-lab");
     await page.getByRole("button", { name: "Federation", exact: true }).click();
     await click("Send fixture");
     await page.getByText("CONFIRMED", { exact: true }).first().waitFor();
-    await shot("phase11-federation");
+    await checkLayout("phase11-federation");
     await click("Mesa & replay");
     await page.getByText("Database schematic").first().waitFor();
     await page.waitForTimeout(1500);

@@ -156,7 +156,40 @@ def replay(db, delivery, actor):
             409, "Only confirmed transient dead letters can be replayed"
         )
     r = db.query(Request).filter_by(request_id=o["request_id"]).with_for_update().one()
-    if r.assignment_version != o["version"]:
+    from app.live.pipeline import STAGES
+
+    marker = f"DLQ:{delivery}:"
+    if (
+        o["event"] in STAGES
+        and r.request_status == RequestStatus.HUMAN_REVIEW
+        and r.assignment_version == o["version"] + 1
+        and r.recovery_reason in (marker + "0", marker + "1")
+        and r.reason_code == "RETRY_LIMIT"
+    ):
+        r.review_required = r.recovery_reason == marker + "1"
+        r.recovery_reason = None
+        r.reason_code = "AUTHORIZED_RESTART"
+        r.request_status = RequestStatus.NEW
+        if r.run_id and r.experiment == "exhaust":
+            r.experiment = "restored"
+        db.info["cause"] = o["message_id"]
+        emit(db, r, "REQUEST_CREATED", CUSTOMER, "AUTHORIZED_RESTART")
+        db.execute(
+            text("UPDATE outbox SET result='RESTART_AUTHORIZED' WHERE id=:id"),
+            dict(id=delivery),
+        )
+        AuditService.record_event(
+            db,
+            "RESTART_AUTHORIZED",
+            request_id=r.request_id,
+            description=f"Staff {int(actor)} restarted delivery {delivery} from intake",
+            auto_commit=False,
+        )
+        db.commit()
+        return dict(status="PENDING")
+    if r.assignment_version != o["version"] or (
+        o["event"] in STAGES and STAGES[o["event"]] != r.request_status
+    ):
         raise HTTPException(409, "Stale delivery")
     if r.run_id and r.experiment == "exhaust":
         r.experiment = "restored"
