@@ -1,10 +1,11 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 
 export const ProtectedRoute = ({ children, requiredRole }) => {
   const { user, role, isAuthenticated, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -22,7 +23,8 @@ export const ProtectedRoute = ({ children, requiredRole }) => {
     const target = ['BANK_EMPLOYEE', 'SUPERVISOR', 'ADMINISTRATOR'].includes(requiredRole)
       ? '/bank/login'
       : '/customer/login';
-    return <Navigate to={target} replace />;
+    return <Navigate to={target} replace state={location.pathname === '/bank/request-journey'
+      ? { journey: true, search: location.search } : null} />;
   }
 
   const isAuthorized = () => {

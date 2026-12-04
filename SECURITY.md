@@ -15,7 +15,7 @@ Use fictional data only. The local Docker host, its private network, PostgreSQL 
 
 ## Accounts and network
 
-Only the local portal and HTTPS broker management service are published, both on loopback. AMQPS requires a trusted server certificate and DNS name. RabbitMQ authenticates clients by password, without mutual TLS. Each dispatcher can publish only to its pool's live exchange. Consumers read only its live queues. The observer is distinct and cannot publish. The isolated test vhost permits topology creation. A local administrator manages the broker.
+By default the portal and HTTPS broker management service are published only on loopback. The optional [classroom overlay](docs/SHARED_BANKFLOW_SETUP.md) adds a hostname-restricted HTTPS/WSS portal on one private LAN interface. AMQPS requires a trusted server certificate and DNS name. RabbitMQ authenticates clients by password, without mutual TLS. Each dispatcher can publish only to its pool's live exchange. Consumers read only its live queues. The observer is distinct and cannot publish. The isolated test vhost permits topology creation. A local administrator manages the broker.
 
 PostgreSQL traffic uses password authentication **without TLS** inside the private Compose network. Database `CONNECT` permissions separate live pools. Each dispatcher has limited outbox delivery updates and runtime telemetry access. Branch execution roles have access to their own business tables. Internal RabbitMQ diagnostic and metrics listeners are not exposed on the host. Do not put untrusted containers on this network.
 

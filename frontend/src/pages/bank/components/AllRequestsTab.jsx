@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
+import { useRequestList } from '../useRequestList';
 import {
   Search,
   Filter,
@@ -19,18 +20,8 @@ export const AllRequestsTab = ({
   onOpenCorrection,
   onInspectCustomer,
 }) => {
-  const [requests, setRequests] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  // Filters
-  const [statusFilter, setStatusFilter] = useState(initialStatus);
-  const [serviceTypeFilter, setServiceTypeFilter] = useState('ALL');
-  const [priorityFilter, setPriorityFilter] = useState('ALL');
-  const [search, setSearch] = useState('');
+  const { requests, total, page, totalPages, loading, error, query, setFilter, loadData } =
+    useRequestList(fetchBankRequests, { status: initialStatus, service_type: 'ALL', priority: 'ALL' });
 
   const statusOptions = [
     'ALL',
@@ -54,33 +45,6 @@ export const AllRequestsTab = ({
     { key: 'ACCOUNT_APPLICATION', label: 'Account Application' },
   ];
 
-  const loadData = async (currentPage = page) => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await fetchBankRequests({
-        status: statusFilter,
-        service_type: serviceTypeFilter,
-        priority: priorityFilter,
-        search,
-        page: currentPage,
-        page_size: 10,
-      });
-      setRequests(data.items);
-      setTotal(data.total);
-      setTotalPages(data.total_pages);
-      setPage(data.page);
-    } catch (err) {
-      setError(err.message || 'Failed to load requests.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadData(1);
-  }, [statusFilter, serviceTypeFilter, priorityFilter]);
-
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     loadData(1);
@@ -95,8 +59,8 @@ export const AllRequestsTab = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={query.search}
+              onChange={(e) => setFilter('search', e.target.value)}
               placeholder="Search by Request ID, Customer Code, or Name..."
               className="w-full pl-10 pr-4 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
@@ -105,8 +69,8 @@ export const AllRequestsTab = ({
           <div className="flex flex-wrap items-center gap-3 text-xs">
             {/* Service Type Filter */}
             <select
-              value={serviceTypeFilter}
-              onChange={(e) => setServiceTypeFilter(e.target.value)}
+              value={query.service_type}
+              onChange={(e) => setFilter('service_type', e.target.value)}
               className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-emerald-500"
             >
               {serviceTypeOptions.map((opt) => (
@@ -118,8 +82,8 @@ export const AllRequestsTab = ({
 
             {/* Priority Filter */}
             <select
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
+              value={query.priority}
+              onChange={(e) => setFilter('priority', e.target.value)}
               className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-200 focus:outline-none focus:border-emerald-500"
             >
               <option value="ALL">All Priorities</option>
@@ -144,9 +108,9 @@ export const AllRequestsTab = ({
           {statusOptions.map((st) => (
             <button
               key={st}
-              onClick={() => setStatusFilter(st)}
+              onClick={() => setFilter('status', st)}
               className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition ${
-                statusFilter === st
+                query.status === st
                   ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
                   : 'bg-slate-900/80 text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
@@ -198,6 +162,7 @@ export const AllRequestsTab = ({
                   >
                     <td className="py-3.5 px-4 font-mono font-bold text-white whitespace-nowrap">
                       {req.request_id}
+                      <span className="ml-2 text-slate-400 font-normal">v{req.assignment_version}</span>
                     </td>
 
                     <td className="py-3.5 px-4 whitespace-nowrap">

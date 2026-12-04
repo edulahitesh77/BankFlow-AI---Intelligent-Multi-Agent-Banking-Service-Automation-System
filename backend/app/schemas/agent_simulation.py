@@ -86,6 +86,7 @@ class RunTestScenarioResponse(BaseModel):
     peak_concurrency: int
     status_breakdown: Dict[str, int]
     execution_logs: List[str]
+    requests: List[Dict[str, str]] = Field(default_factory=list)
 
 
 # ----------------------------------------------------------------------------

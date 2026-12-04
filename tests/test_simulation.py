@@ -298,11 +298,24 @@ def test_bank_simulation_status_endpoint(client: TestClient, bank_employee_auth)
     assert "active_workers" in status_data
 
 
-def test_bank_simulation_run_scenario_endpoint(client: TestClient, bank_employee_auth):
+def test_bank_simulation_run_scenario_endpoint(
+    client: TestClient, bank_employee_auth, db_session, sample_customer_and_account
+):
     """Test POST /api/bank/simulation/run-test triggers scenario benchmark and returns results."""
     _, _, token = bank_employee_auth
     headers = {"Authorization": f"Bearer {token}"}
 
+    customer, account = sample_customer_and_account
+    live = Request(
+        request_id="JOURNEY-UNTOUCHED",
+        customer_id=customer.id,
+        account_id=account.id,
+        execution_mode="LIVE",
+        service_type=ServiceType.CHEQUE_BOOK,
+        request_status=RequestStatus.NEW,
+    )
+    db_session.add(live)
+    db_session.flush()
     payload = {"scenario_id": 1}
     resp = client.post("/api/bank/simulation/run-test", json=payload, headers=headers)
     assert resp.status_code == 200
@@ -311,6 +324,18 @@ def test_bank_simulation_run_scenario_endpoint(client: TestClient, bank_employee
     assert "peak_concurrency" in res
     assert "status_breakdown" in res
     assert len(res["execution_logs"]) > 0
+    assert len({r["request_id"] for r in res["requests"]}) == res["total_requests"]
+    cheque = res["requests"][0]
+    assert cheque["service_type"] == "CHEQUE_BOOK"
+    detail = client.get(
+        "/api/bank/visualizer/live/MAIN/journeys/" + cheque["request_id"],
+        headers=headers,
+    )
+    assert detail.status_code == 200
+    assert detail.json()["execution_mode"] == "SIM" and detail.json()["messages"] == []
+    assert any(e["event_type"] == "SERVICE_COMPLETED" for e in detail.json()["events"])
+    db_session.refresh(live)
+    assert live.request_status == RequestStatus.NEW and live.assigned_agent_id is None
 
 
 def test_customer_forbidden_from_simulation_apis(client: TestClient, sample_customer_and_account):

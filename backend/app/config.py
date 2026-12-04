@@ -5,9 +5,12 @@ Credentials and secrets are kept secure and never exposed.
 """
 
 from functools import lru_cache
+import os
 from typing import List, Union
+from urllib.parse import quote
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL, make_url
 
 
 class Settings(BaseSettings):
@@ -18,6 +21,7 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
     ENVIRONMENT: str = "development"
+    BANKFLOW_SHARED_ROLE: str = ""
 
     # Database parameters
     DB_HOST: str = "localhost"
@@ -138,40 +142,62 @@ class Settings(BaseSettings):
         """Construct or return the primary PostgreSQL database connection URL."""
         if self.DATABASE_URL:
             return self.DATABASE_URL
-        return (
-            f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@"
-            f"{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
-        )
+        return self._postgres_url(self.DB_NAME)
+
+    def _postgres_url(self, database: str) -> str:
+        return URL.create(
+            "postgresql+psycopg2", username=self.DB_USER, password=self.DB_PASSWORD,
+            host=self.DB_HOST, port=self.DB_PORT, database=database,
+        ).render_as_string(hide_password=False)
+
+    def _test_url(self, name: str, override: str = None) -> str:
+        url = override or self._postgres_url(name)
+        parsed = make_url(url)
+        live = {self.BLR_DB_NAME, self.CHE_DB_NAME, self.HYD_DB_NAME}
+        for value in (self.BLR_DATABASE_URL, self.CHE_DATABASE_URL, self.HYD_DATABASE_URL):
+            if value:
+                live.add(make_url(value).database)
+        if os.environ.get("POOL") != "TEST":
+            live.update((self.DB_NAME, make_url(self.database_url).database))
+        if (parsed.database != name or "test" not in name.split("_") or name in live
+                or {"dbname", "database", "service"}.intersection(parsed.query)):
+            raise ValueError("A dedicated PostgreSQL test database is required")
+        return url
 
     @property
     def test_database_url(self) -> str:
         """Construct or return the test PostgreSQL database connection URL."""
-        if self.TEST_DATABASE_URL:
-            return self.TEST_DATABASE_URL
-        return (
-            f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@"
-            f"{self.DB_HOST}:{self.DB_PORT}/{self.TEST_DB_NAME}"
-        )
+        return self._test_url(self.TEST_DB_NAME, self.TEST_DATABASE_URL)
 
     def get_branch_database_url(self, branch_id: str, is_test: bool = False) -> str:
         """Return dedicated connection URL for a specific branch."""
         b_id = branch_id.upper()
-        if b_id == "BLR001":
-            if self.BLR_DATABASE_URL:
-                return self.BLR_DATABASE_URL
-            db_name = self.BLR_TEST_DB_NAME if is_test else self.BLR_DB_NAME
-            return f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{db_name}"
-        elif b_id == "CHE001":
-            if self.CHE_DATABASE_URL:
-                return self.CHE_DATABASE_URL
-            db_name = self.CHE_TEST_DB_NAME if is_test else self.CHE_DB_NAME
-            return f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{db_name}"
-        elif b_id == "HYD001":
-            if self.HYD_DATABASE_URL:
-                return self.HYD_DATABASE_URL
-            db_name = self.HYD_TEST_DB_NAME if is_test else self.HYD_DB_NAME
-            return f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{db_name}"
-        return self.test_database_url if is_test else self.database_url
+        if b_id == "MAIN":
+            return self.test_database_url if is_test else self.database_url
+        if b_id not in ("BLR001", "CHE001", "HYD001"):
+            raise ValueError("Unknown database pool")
+        prefix = b_id[:3]
+        if is_test:
+            return self._test_url(getattr(self, prefix + "_TEST_DB_NAME"))
+        return (getattr(self, prefix + "_DATABASE_URL")
+                or self._postgres_url(getattr(self, prefix + "_DB_NAME")))
+
+    def check_shared_target(self) -> None:
+        """The LAN overlay reuses the self-hosted MAIN installation exclusively."""
+        role = self.BANKFLOW_SHARED_ROLE
+        if not role:
+            return
+        db_roles = {"observer": "bf_main", "consumer": "bf_main",
+                    "dispatcher": "bf_main_dispatch", "owner": "bankflow"}
+        if (self.DATABASE_URL or not self.DB_PASSWORD or self.DB_USER != db_roles.get(role)
+                or (self.DB_HOST, self.DB_PORT, self.DB_NAME) != ("postgres", 5432, "bankflow_ai")):
+            raise ValueError("Shared MAIN database or role mismatch")
+        if role != "owner" and (
+            os.environ.get("POOL") != "MAIN" or self.RABBITMQ_URL or not self.RABBITMQ_PASSWORD
+            or (self.RABBITMQ_HOST, self.RABBITMQ_PORT, self.RABBITMQ_VHOST, self.RABBITMQ_USER)
+            != ("rabbitmq", 5671, "main", "main_" + role)
+        ):
+            raise ValueError("Shared MAIN pool or broker mismatch")
 
     @property
     def safe_database_info(self) -> dict:
@@ -190,7 +216,9 @@ class Settings(BaseSettings):
             return self.RABBITMQ_URL
         vhost = self.RABBITMQ_VHOST.lstrip("/")
         vhost_part = f"/{vhost}" if vhost else "/"
-        return f"amqps://{self.RABBITMQ_USER}:{self.RABBITMQ_PASSWORD}@{self.RABBITMQ_HOST}:{self.RABBITMQ_PORT}{vhost_part}"
+        user = quote(self.RABBITMQ_USER, safe="")
+        password = quote(self.RABBITMQ_PASSWORD, safe="")
+        return f"amqps://{user}:{password}@{self.RABBITMQ_HOST}:{self.RABBITMQ_PORT}{vhost_part}"
 
     @property
     def safe_rabbitmq_info(self) -> dict:
@@ -207,7 +235,9 @@ class Settings(BaseSettings):
 @lru_cache()
 def get_settings() -> Settings:
     """Retrieve cached application settings instance."""
-    return Settings()
+    cfg = Settings()
+    cfg.check_shared_target()
+    return cfg
 
 
 settings = get_settings()

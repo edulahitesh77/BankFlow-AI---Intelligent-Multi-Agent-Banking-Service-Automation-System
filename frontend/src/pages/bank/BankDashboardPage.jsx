@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   fetchBankProfile,
@@ -31,17 +31,20 @@ import {
   Lock,
   Network,
   Workflow,
+  Route,
 } from 'lucide-react';
 
 import { BankOverviewTab } from './components/BankOverviewTab';
 import { AllRequestsTab } from './components/AllRequestsTab';
 import { PendingRequestsTab } from './components/PendingRequestsTab';
 import { HumanReviewTab } from './components/HumanReviewTab';
+import { useVisibleRead } from './useRequestList';
 import { NeedsCorrectionTab } from './components/NeedsCorrectionTab';
 import { RejectedRequestsTab } from './components/RejectedRequestsTab';
 import { CustomerRecordsTab } from './components/CustomerRecordsTab';
 import { AgentMonitoringTab } from './components/AgentMonitoringTab';
 import { WorkflowVisualizerTab } from './components/visualizer/WorkflowVisualizerTab';
+import { RequestJourneyPage } from './RequestJourneyPage';
 import { AgentCommunicationTab } from './components/AgentCommunicationTab';
 import { AgentRecoveryTab } from './components/AgentRecoveryTab';
 import { BranchFederationTab } from './components/BranchFederationTab';
@@ -54,10 +57,23 @@ import { CorrectionActionModal } from './components/CorrectionActionModal';
 export const BankDashboardPage = () => {
   const { user, role, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isJourney = location.pathname === '/bank/request-journey';
+  const params = new URLSearchParams(location.search);
 
   const [profile, setProfile] = useState(null);
-  const [dashboardData, setDashboardData] = useState(null);
-  const [activeTab, setActiveTab] = useState('overview');
+  const dashboard = useVisibleRead(fetchBankDashboard, undefined, 5000);
+  const dashboardData = dashboard.data;
+  const [tab, setTab] = useState(params.get('tab') === 'review' ? 'review' : 'overview');
+  const activeTab = isJourney ? 'journey' : tab;
+  const setActiveTab = (id) => {
+    if (id === 'journey') {
+      navigate('/bank/request-journey');
+    } else {
+      setTab(id);
+      if (isJourney || location.search) navigate('/bank/dashboard');
+    }
+  };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -72,12 +88,7 @@ export const BankDashboardPage = () => {
 
   const loadInitialData = async () => {
     try {
-      const [profileData, dashData] = await Promise.all([
-        fetchBankProfile(),
-        fetchBankDashboard(),
-      ]);
-      setProfile(profileData);
-      setDashboardData(dashData);
+      setProfile(await fetchBankProfile());
     } catch (err) {
       setError(err.message || 'Failed to load bank portal.');
     } finally {
@@ -97,10 +108,11 @@ export const BankDashboardPage = () => {
   const handleOpenDetailModal = async (requestId) => {
     try {
       const fullDetail = await fetchBankRequestDetails(requestId);
+      setError('');
       setSelectedRequest(fullDetail);
       setInspectModalOpen(true);
     } catch (err) {
-      console.error('Failed to load request detail:', err);
+      setError('Could not load this request. Check your connection and try Inspect again.');
     }
   };
 
@@ -116,8 +128,7 @@ export const BankDashboardPage = () => {
     if (!reviewModalRequest) return;
     await submitReviewDecision(reviewModalRequest.request_id, reviewData);
     // Reload dashboard metrics & update inspect modal if open
-    const dashData = await fetchBankDashboard();
-    setDashboardData(dashData);
+    dashboard.refresh();
     if (selectedRequest && selectedRequest.request_id === reviewModalRequest.request_id) {
       const updated = await fetchBankRequestDetails(reviewModalRequest.request_id);
       setSelectedRequest(updated);
@@ -128,8 +139,7 @@ export const BankDashboardPage = () => {
     if (!correctionModalRequest) return;
     await submitCorrectionRequest(correctionModalRequest.request_id, correctionData);
     // Reload dashboard metrics & update inspect modal if open
-    const dashData = await fetchBankDashboard();
-    setDashboardData(dashData);
+    dashboard.refresh();
     if (selectedRequest && selectedRequest.request_id === correctionModalRequest.request_id) {
       const updated = await fetchBankRequestDetails(correctionModalRequest.request_id);
       setSelectedRequest(updated);
@@ -139,6 +149,7 @@ export const BankDashboardPage = () => {
   const menuItems = [
     { id: 'overview', label: 'Dashboard', icon: Activity },
     { id: 'requests', label: 'All Requests', icon: FileText, badge: dashboardData?.summary?.total_requests },
+    { id: 'journey', label: 'Request Journey', icon: Route },
     { id: 'pending', label: 'Pending Requests', icon: Clock, badge: dashboardData?.summary?.pending_requests },
     {
       id: 'review',
@@ -165,7 +176,7 @@ export const BankDashboardPage = () => {
     ...(effectiveRole === 'ADMINISTRATOR' ? [{ id: 'admin', label: 'Administration', icon: Lock }] : []),
   ];
 
-  if (loading) {
+  if (loading || dashboard.loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#070d1e] text-slate-100">
         <div className="flex flex-col items-center space-y-3">
@@ -177,12 +188,13 @@ export const BankDashboardPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#070d1e] text-slate-100 flex flex-col">
+    <div className={`min-h-screen bg-[#070d1e] text-slate-100 flex flex-col ${isJourney ? 'journey-shell' : ''} ${sidebarOpen ? 'nav-open' : ''}`}>
       {/* Top Navigation Bar */}
       <header className="border-b border-slate-800 bg-[#070d1e]/95 backdrop-blur-md sticky top-0 z-30">
         <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <button
+              aria-label="Toggle navigation"
               onClick={() => setSidebarOpen(!sidebarOpen)}
               className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
             >
@@ -251,6 +263,8 @@ export const BankDashboardPage = () => {
               return (
                 <button
                   key={item.id}
+                  title={item.label}
+                  aria-label={item.label}
                   onClick={() => {
                     setActiveTab(item.id);
                     setSidebarOpen(false);
@@ -306,10 +320,10 @@ export const BankDashboardPage = () => {
         {/* Main Content Workspace */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto space-y-6">
-            {error && (
+            {(error || dashboard.error) && (
               <div className="p-4 rounded-xl bg-red-950/60 border border-red-800 flex items-center space-x-3 text-red-200 text-sm">
                 <AlertCircle className="w-5 h-5 flex-shrink-0 text-red-400" />
-                <span>{error}</span>
+                <span>{error || dashboard.error}</span>
               </div>
             )}
 
@@ -322,8 +336,10 @@ export const BankDashboardPage = () => {
               />
             )}
 
-            {activeTab === 'requests' && (
+            {(activeTab === 'requests' || activeTab === 'completed') && (
               <AllRequestsTab
+                key={activeTab}
+                initialStatus={activeTab === 'completed' ? 'COMPLETED' : 'ALL'}
                 onSelectRequest={handleOpenDetailModal}
                 onOpenReview={handleOpenReview}
                 onOpenCorrection={handleOpenCorrection}
@@ -343,6 +359,8 @@ export const BankDashboardPage = () => {
 
             {activeTab === 'review' && (
               <HumanReviewTab
+                key={params.get('request') || ''}
+                initialSearch={params.get('request') || ''}
                 onSelectRequest={handleOpenDetailModal}
                 onOpenReview={handleOpenReview}
                 onOpenCorrection={handleOpenCorrection}
@@ -366,6 +384,8 @@ export const BankDashboardPage = () => {
 
             {activeTab === 'visualizer' && <WorkflowVisualizerTab />}
 
+            {isJourney && <RequestJourneyPage key={location.search} initialId={params.get('request')} />}
+
             {activeTab === 'agents' && <AgentMonitoringTab />}
 
             {activeTab === 'communication' && (
@@ -387,6 +407,10 @@ export const BankDashboardPage = () => {
       {inspectModalOpen && selectedRequest && (
         <RequestDetailModal
           request={selectedRequest}
+          onViewJourney={() => {
+            setInspectModalOpen(false);
+            navigate('/bank/request-journey?request=' + encodeURIComponent(selectedRequest.request_id));
+          }}
           onClose={() => {
             setInspectModalOpen(false);
             setSelectedRequest(null);

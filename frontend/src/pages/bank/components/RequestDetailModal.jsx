@@ -21,6 +21,7 @@ export const RequestDetailModal = ({
   onClose,
   onOpenReview,
   onOpenCorrection,
+  onViewJourney,
   onInspectCustomer,
 }) => {
   if (!request) return null;
@@ -413,7 +414,13 @@ export const RequestDetailModal = ({
             Audit ID: <span className="font-mono text-slate-300">{request.request_id}</span>
           </div>
 
-          <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {onViewJourney && (
+              <button onClick={onViewJourney}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-cyan-200 bg-cyan-950/40 hover:bg-cyan-900 border border-cyan-700/60">
+                View Journey
+              </button>
+            )}
             <button
               onClick={() => onOpenCorrection(request)}
               className="px-4 py-2 rounded-xl text-xs font-semibold text-orange-300 bg-orange-950/40 hover:bg-orange-900/60 border border-orange-700/60 transition flex items-center space-x-1.5"

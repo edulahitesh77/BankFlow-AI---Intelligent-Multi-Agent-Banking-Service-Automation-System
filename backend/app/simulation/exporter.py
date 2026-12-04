@@ -77,6 +77,20 @@ class SimulationExporter:
         """Maps backend RequestStatus to one of the 8 visual workflow stages."""
         return STAGE_MAPPING.get(status_val, "STAGE_1_CUSTOMER")
 
+    @staticmethod
+    def event_fields(ev: AgentEvent) -> dict:
+        """Recorded metadata shared by request playback and the Unity export."""
+        return dict(
+            event_id=ev.event_id or f"EVT-DB-{ev.id:05d}",
+            timestamp=ev.timestamp.isoformat(),
+            event_type=ev.event_type,
+            request_id=ev.request_id,
+            sender_agent=ev.agent_id,
+            previous_state=ev.previous_state,
+            new_state=ev.new_state,
+            reason_code=ev.reason_code,
+        )
+
     @classmethod
     def export_from_db(
         cls,
@@ -146,17 +160,10 @@ class SimulationExporter:
         for idx, ev in enumerate(events_raw):
             event_items.append(
                 SimulationEventExportItem(
-                    event_id=ev.event_id or f"EVT-DB-{ev.id:05d}",
+                    **cls.event_fields(ev),
                     tick=idx + 1,
-                    timestamp=ev.timestamp.isoformat() if ev.timestamp else datetime.now(timezone.utc).isoformat(),
-                    event_type=ev.event_type,
-                    request_id=ev.request_id,
-                    sender_agent=ev.agent_id,
                     receiver_agent=ev.payload.get("receiver_agent", "SYSTEM") if isinstance(ev.payload, dict) else "SYSTEM",
-                    previous_state=ev.previous_state,
-                    new_state=ev.new_state,
                     assignment_version=ev.payload.get("assignment_version", 0) if isinstance(ev.payload, dict) else 0,
-                    reason_code=ev.reason_code,
                     payload=None,
                 )
             )

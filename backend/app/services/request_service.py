@@ -194,6 +194,7 @@ class RequestService:
 
         req = Request(
             execution_mode="LIVE",
+            branch_id=customer.branch_id or "BR-MAIN-001",
             request_id=request_id,
             customer_id=customer.id,
             account_id=account_id,

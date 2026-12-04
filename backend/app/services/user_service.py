@@ -9,7 +9,7 @@ from fastapi import HTTPException, status
 from app.models.user import User, UserRole
 from app.models.customer import Customer
 from app.models.employee import Employee
-from app.models.audit_log import AuditLog
+from app.services.audit_service import AuditService
 from app.schemas.user import (
     CustomerProfileResponse,
     EmployeeProfileResponse,
@@ -32,6 +32,8 @@ class UserService:
         department: Optional[str] = "Operations",
         designation: Optional[str] = "Bank Officer",
         branch_id: Optional[str] = "BR-MAIN-001",
+        *,
+        auto_commit: bool = True,
     ) -> Tuple[User, Employee]:
         """
         Controlled internal provisioning for bank employee accounts.
@@ -68,17 +70,19 @@ class UserService:
         db.add(employee)
         db.flush()
 
-        audit = AuditLog(
+        AuditService.record_event(
+            db=db,
             user_id=user.id,
             action="EMPLOYEE_PROVISIONED",
             entity_type="EMPLOYEE",
             entity_id=employee_code,
             description=f"Bank employee '{username}' ({employee_code}) provisioned successfully",
+            auto_commit=False,
         )
-        db.add(audit)
-        db.commit()
-        db.refresh(user)
-        db.refresh(employee)
+        if auto_commit:
+            db.commit()
+            db.refresh(user)
+            db.refresh(employee)
 
         return user, employee
 
@@ -136,5 +140,5 @@ class UserService:
             designation=employee.designation,
             branch_id=employee.branch_id,
             created_at=employee.created_at,
-            role="BANK_EMPLOYEE",
+            role=user.role.value,
         )

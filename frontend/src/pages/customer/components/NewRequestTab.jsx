@@ -223,7 +223,7 @@ export const NewRequestTab = ({ accounts = [], onNavigateTab, onSelectRequest, o
             <div>
               <h4 className="font-bold text-sm">Service Request Created Successfully!</h4>
               <p className="text-xs text-emerald-700">
-                Your request has been registered in the database with status <strong>NEW</strong>.
+                Your request was saved. Track it to see the latest status.
               </p>
             </div>
           </div>
@@ -233,10 +233,7 @@ export const NewRequestTab = ({ accounts = [], onNavigateTab, onSelectRequest, o
           </div>
           <div className="pt-2 flex space-x-3">
             <button
-              onClick={() => {
-                onSelectRequest(submittedRequestId);
-                onNavigateTab('track_request');
-              }}
+              onClick={() => onSelectRequest(submittedRequestId)}
               className="inline-flex items-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition shadow-sm"
             >
               <span>Track This Request Now</span>
