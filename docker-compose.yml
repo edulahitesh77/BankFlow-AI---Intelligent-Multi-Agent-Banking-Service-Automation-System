@@ -74,7 +74,7 @@ services:
     <<: *runtime
     environment: *api
     env_file: [.phase11/main_observer.env, .phase11/controls.env]
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --ssl-certfile /tls/cert.pem --ssl-keyfile /tls/key.pem --no-access-log --log-level warning
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --ssl-certfile /tls/cert.pem --ssl-keyfile /tls/key.pem --no-proxy-headers --no-access-log --log-level warning
     volumes: ["./.phase11/keys-api:/keys:ro", "./.phase11/ca.pem:/ca.pem:ro", "./.phase11/backend:/tls:ro"]
     healthcheck:
       test: ["CMD","curl","-fsS","--cacert","/ca.pem","https://backend:8000/health/database"]

@@ -30,6 +30,20 @@ def migrate_all() -> None:
         }[branch_id]
         databases.append((test_name, settings.get_branch_database_url(branch_id, is_test=True)))
 
+    # This bootstrap creates roles/databases and revokes grants. Never apply it
+    # to a provider database, URL override or unrelated database in the cluster.
+    expected = [
+        "bankflow_ai", "bankflow_ai_test",
+        "bankflow_ai_blr", "bankflow_ai_test_blr",
+        "bankflow_ai_che", "bankflow_ai_test_che",
+        "bankflow_ai_hyd", "bankflow_ai_test_hyd",
+    ]
+    if ((settings.DB_HOST, settings.DB_PORT, settings.DB_USER) != ("postgres", 5432, "bankflow")
+            or [name for name, _ in databases] != expected
+            or any((settings.DATABASE_URL, settings.TEST_DATABASE_URL, settings.BLR_DATABASE_URL,
+                    settings.CHE_DATABASE_URL, settings.HYD_DATABASE_URL))):
+        raise ValueError("Bootstrap requires the dedicated self-hosted BankFlow Compose cluster")
+
     connection = psycopg2.connect(
         host=settings.DB_HOST,
         port=settings.DB_PORT,

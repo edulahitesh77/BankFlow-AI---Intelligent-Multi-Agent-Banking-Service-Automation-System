@@ -4,6 +4,7 @@ Provides thread-safe background execution and controlled synthetic test scenario
 """
 
 import time
+import uuid
 import threading
 import logging
 from typing import Dict, Any, Optional, List
@@ -200,6 +201,7 @@ class SimulationRunner:
 
         # 2. Seed requests into PostgreSQL
         seeded_request_ids = []
+        run_code = uuid.uuid4().hex[:12]
         for i in range(num_reqs):
             st = types[i % len(types)]
             valid = is_valid_list[i]
@@ -211,8 +213,9 @@ class SimulationRunner:
                 account_number=acc.synthetic_account_number,
             )
 
-            req_code = f"BFA-SIM-{scenario_id}-{int(time.time())}-{str(i+1).zfill(3)}"
+            req_code = f"BFA-SIM-{scenario_id}-{run_code}-{i+1:03d}"
             req = Request(
+                execution_mode="SIM",
                 request_id=req_code,
                 customer_id=cust.id,
                 account_id=acc.id,
@@ -283,6 +286,15 @@ class SimulationRunner:
             "peak_concurrency": peak_concurrency,
             "status_breakdown": status_counts,
             "execution_logs": logs,
+            # Link playback to this run even when another staff member runs a scenario.
+            "requests": [
+                dict(
+                    request_id=r.request_id,
+                    service_type=r.service_type.value,
+                    request_status=r.request_status.value,
+                )
+                for r in sorted(final_requests, key=lambda r: r.request_id)
+            ],
         }
 
     def _ensure_test_customer_and_account(self, db: Session) -> tuple[Customer, Account]:

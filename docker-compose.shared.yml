@@ -1,0 +1,38 @@
+# Overlay the original project. Do not start another database or processing stack.
+services:
+  frontend:
+    environment:
+      BANKFLOW_SHARED_HOST: ${BANKFLOW_SHARED_HOST:?Set the lowercase portal DNS name}
+      BANKFLOW_LAN_IP: ${BANKFLOW_LAN_IP:?Set a private interface address}
+    ports:
+      - "${BANKFLOW_LAN_IP:?}:8443:8443"
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ./.phase11/shared/web:/shared-tls:ro
+  backend:
+    environment:
+      CORS_ORIGINS: '["https://${BANKFLOW_SHARED_HOST:?}:8443"]'
+      BANKFLOW_SHARED_ROLE: observer
+      PGOPTIONS: "-c search_path=public"
+  agent-worker:
+    environment:
+      BANKFLOW_SHARED_ROLE: consumer
+      PGOPTIONS: "-c search_path=public"
+  dispatch-main:
+    environment:
+      BANKFLOW_SHARED_ROLE: dispatcher
+      PGOPTIONS: "-c search_path=public"
+  migrate:
+    environment:
+      BANKFLOW_SHARED_ROLE: owner
+      PGOPTIONS: "-c search_path=public"
+      DEMO_ENABLED: "false"
+
+# Refuse a missing original volume instead of initializing an empty installation.
+volumes:
+  postgres_data:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME:?}_postgres_data
+  secure_rabbit:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME:?}_secure_rabbit

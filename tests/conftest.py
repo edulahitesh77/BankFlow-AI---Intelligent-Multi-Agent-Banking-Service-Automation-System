@@ -15,19 +15,29 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 from app.config import settings
-from app.database import Base
+from app.database import Base, engine
 from app.models.user import User, UserRole
 from app.models.customer import Customer
 from app.models.account import Account
 from app.auth.security import hash_password
 
 test_engine = create_engine(settings.test_database_url, pool_pre_ping=True)
+# Some tests use the default session or broker in addition to fixture sessions.
+if (os.environ.get("POOL") != "TEST"
+        or engine.url != test_engine.url
+        or (engine.url.database, engine.url.username) != ("bankflow_ai_test", "bf_test")
+        or settings.RABBITMQ_VHOST != "test" or settings.RABBITMQ_URL):
+    raise RuntimeError("Run tests only in the isolated Compose tests service")
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 
 
 @pytest.fixture(scope="session", autouse=True)
 def init_test_database():
     """Ensure all database tables exist in the test database."""
+    with test_engine.connect() as conn:
+        row = conn.exec_driver_sql("SELECT current_database(), current_user").one()
+        if tuple(row) != ("bankflow_ai_test", "bf_test"):
+            raise RuntimeError("Refusing to run on a non-test database")
     Base.metadata.create_all(bind=test_engine)
     yield
 

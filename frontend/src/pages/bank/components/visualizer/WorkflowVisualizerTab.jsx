@@ -231,8 +231,7 @@ export const WorkflowVisualizerTab = () => {
 
       try {
         const wsEvidence = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const host = import.meta.env.DEV && window.location.port === '5173' ? `${window.location.hostname}:8000` : window.location.host;
-        const wsUrl = `${wsEvidence}//${host}/ws/agents/monitoring`;
+        const wsUrl = `${wsEvidence}//${window.location.host}/ws/agents/monitoring`;
 
         const ws = new WebSocket(wsUrl, ["bankflow",token]);
         wsRef.current = ws;

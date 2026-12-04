@@ -29,6 +29,14 @@ export const App = () => {
 
       {/* Protected Bank Employee Routes */}
       <Route
+        path="/bank/request-journey"
+        element={
+          <ProtectedRoute requiredRole="BANK_EMPLOYEE">
+            <BankDashboardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/bank/dashboard"
         element={
           <ProtectedRoute requiredRole="BANK_EMPLOYEE">

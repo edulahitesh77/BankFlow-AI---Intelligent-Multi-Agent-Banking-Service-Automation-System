@@ -192,9 +192,7 @@ export const AgentCommunicationTab = ({ onSelectRequest }) => {
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              RabbitMQ 4.0.5 • AMQP <span className="text-slate-300 font-mono">127.0.0.1:5672</span> • Exchanges:{' '}
-              <span className="text-emerald-400 font-mono">bankflow.events</span> (Topic),{' '}
-              <span className="text-rose-400 font-mono">bankflow.dlx</span> (DLX)
+              RabbitMQ • AMQPS • Private MAIN pool
             </p>
           </div>
         </div>

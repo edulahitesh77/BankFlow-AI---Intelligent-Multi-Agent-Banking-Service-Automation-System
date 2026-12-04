@@ -276,10 +276,11 @@ export const markCustomerNotificationRead = async (notificationId) => {
 // BANK EMPLOYEE DASHBOARD & REQUEST OPERATIONS (PHASE 4)
 // ============================================================================
 
-export const fetchBankDashboard = async () => {
+export const fetchBankDashboard = async ({ signal } = {}) => {
   const response = await fetch(`${API_BASE}/bank/dashboard`, {
-    headers: getHeaders(true),
+    headers: getHeaders(true), signal, cache: 'no-store',
   });
+  handleAuthResponse(response);
   const resData = await response.json();
   if (!response.ok) {
     throw new Error(resData.detail || 'Failed to fetch bank dashboard statistics.');
@@ -288,6 +289,7 @@ export const fetchBankDashboard = async () => {
 };
 
 export const fetchBankRequests = async ({
+  signal,
   status = '',
   service_type = '',
   priority = '',
@@ -306,8 +308,9 @@ export const fetchBankRequests = async ({
   params.append('page_size', page_size);
 
   const response = await fetch(`${API_BASE}/bank/requests?${params.toString()}`, {
-    headers: getHeaders(true),
+    headers: getHeaders(true), signal, cache: 'no-store',
   });
+  handleAuthResponse(response);
   const resData = await response.json();
   if (!response.ok) {
     throw new Error(resData.detail || 'Failed to fetch bank requests.');
@@ -326,15 +329,16 @@ export const fetchBankRequestDetails = async (requestId) => {
   return resData;
 };
 
-export const fetchPendingRequests = async ({ search = '', page = 1, page_size = 10 } = {}) => {
+export const fetchPendingRequests = async ({ signal, search = '', page = 1, page_size = 10 } = {}) => {
   const params = new URLSearchParams();
   if (search) params.append('search', search);
   params.append('page', page);
   params.append('page_size', page_size);
 
   const response = await fetch(`${API_BASE}/bank/requests/pending?${params.toString()}`, {
-    headers: getHeaders(true),
+    headers: getHeaders(true), signal, cache: 'no-store',
   });
+  handleAuthResponse(response);
   const resData = await response.json();
   if (!response.ok) {
     throw new Error(resData.detail || 'Failed to fetch pending requests.');
@@ -342,15 +346,16 @@ export const fetchPendingRequests = async ({ search = '', page = 1, page_size = 
   return resData;
 };
 
-export const fetchHumanReviewRequests = async ({ search = '', page = 1, page_size = 10 } = {}) => {
+export const fetchHumanReviewRequests = async ({ signal, search = '', page = 1, page_size = 10 } = {}) => {
   const params = new URLSearchParams();
   if (search) params.append('search', search);
   params.append('page', page);
   params.append('page_size', page_size);
 
   const response = await fetch(`${API_BASE}/bank/requests/human-review?${params.toString()}`, {
-    headers: getHeaders(true),
+    headers: getHeaders(true), signal, cache: 'no-store',
   });
+  handleAuthResponse(response);
   const resData = await response.json();
   if (!response.ok) {
     throw new Error(resData.detail || 'Failed to fetch human review requests.');
@@ -358,15 +363,16 @@ export const fetchHumanReviewRequests = async ({ search = '', page = 1, page_siz
   return resData;
 };
 
-export const fetchNeedsCorrectionRequests = async ({ search = '', page = 1, page_size = 10 } = {}) => {
+export const fetchNeedsCorrectionRequests = async ({ signal, search = '', page = 1, page_size = 10 } = {}) => {
   const params = new URLSearchParams();
   if (search) params.append('search', search);
   params.append('page', page);
   params.append('page_size', page_size);
 
   const response = await fetch(`${API_BASE}/bank/requests/needs-correction?${params.toString()}`, {
-    headers: getHeaders(true),
+    headers: getHeaders(true), signal, cache: 'no-store',
   });
+  handleAuthResponse(response);
   const resData = await response.json();
   if (!response.ok) {
     throw new Error(resData.detail || 'Failed to fetch needs-correction requests.');
@@ -374,15 +380,16 @@ export const fetchNeedsCorrectionRequests = async ({ search = '', page = 1, page
   return resData;
 };
 
-export const fetchRejectedRequests = async ({ search = '', page = 1, page_size = 10 } = {}) => {
+export const fetchRejectedRequests = async ({ signal, search = '', page = 1, page_size = 10 } = {}) => {
   const params = new URLSearchParams();
   if (search) params.append('search', search);
   params.append('page', page);
   params.append('page_size', page_size);
 
   const response = await fetch(`${API_BASE}/bank/requests/rejected?${params.toString()}`, {
-    headers: getHeaders(true),
+    headers: getHeaders(true), signal, cache: 'no-store',
   });
+  handleAuthResponse(response);
   const resData = await response.json();
   if (!response.ok) {
     throw new Error(resData.detail || 'Failed to fetch rejected requests.');
@@ -567,6 +574,7 @@ export const runSimulationScenario = async (scenarioId) => {
     headers: getHeaders(true),
     body: JSON.stringify({ scenario_id: Number(scenarioId) }),
   });
+  handleAuthResponse(response);
   const resData = await response.json();
   if (!response.ok) {
     throw new Error(resData.detail || 'Failed to run scenario benchmark.');
@@ -996,6 +1004,22 @@ export const fetchVisualizerRecentRequests = async (limit = 50) => {
     throw new Error(resData.detail || 'Failed to fetch recent requests for visualizer.');
   }
   return resData;
+};
+
+// GET only. Historical playback never calls the broker redelivery controls.
+export const readJourneys = async (pool, params, id, signal) => {
+  const suffix = id ? `/${encodeURIComponent(id)}` : `?${new URLSearchParams(params)}`;
+  const response = await fetch(`${API_BASE}/bank/visualizer/live/${pool}/journeys${suffix}`, {
+    headers: getHeaders(true), cache: 'no-store', signal,
+  });
+  handleAuthResponse(response);
+  if (!response.ok) {
+    const error = new Error(response.status === 404 ? 'Request not found in this pool.'
+      : `Could not read journey evidence (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  return response.json();
 };
 
 export const fetchVisualizerRequestJourney = async (requestId) => {

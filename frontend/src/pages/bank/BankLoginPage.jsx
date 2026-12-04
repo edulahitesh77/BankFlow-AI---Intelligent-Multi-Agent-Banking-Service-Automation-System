@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { loginBank } from '../../api/auth';
 import {
@@ -17,6 +17,7 @@ import {
 
 export const BankLoginPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useAuth();
 
   const [formData, setFormData] = useState({
@@ -62,7 +63,9 @@ export const BankLoginPage = () => {
       });
 
       setTimeout(() => {
-        navigate('/bank/dashboard');
+        navigate(location.state?.journey
+          ? { pathname: '/bank/request-journey', search: location.state.search }
+          : '/bank/dashboard');
       }, 700);
     } catch (err) {
       setErrorMessage(err.message || 'Invalid employee credentials. Access denied.');

@@ -87,12 +87,7 @@ class BankService:
         )
         human_review_requests = (
             db.query(func.count(Request.id))
-            .filter(
-                or_(
-                    Request.review_required == True,
-                    Request.request_status == RequestStatus.HUMAN_REVIEW,
-                )
-            )
+            .filter(Request.request_status == RequestStatus.HUMAN_REVIEW)
             .scalar()
             or 0
         )
@@ -369,14 +364,9 @@ class BankService:
         page_size: int = 10,
         search: Optional[str] = None,
     ) -> BankRequestListResponse:
-        """Retrieves requests marked for human review or with status HUMAN_REVIEW."""
+        """Only requests currently awaiting a decision are actionable."""
         query = db.query(Request).join(Customer, Request.customer_id == Customer.id)
-        query = query.filter(
-            or_(
-                Request.review_required == True,
-                Request.request_status == RequestStatus.HUMAN_REVIEW,
-            )
-        )
+        query = query.filter(Request.request_status == RequestStatus.HUMAN_REVIEW)
         if search:
             search_clean = f"%{search.strip()}%"
             query = query.filter(

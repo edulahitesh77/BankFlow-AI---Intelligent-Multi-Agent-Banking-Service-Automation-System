@@ -99,6 +99,12 @@ def control(x_control: str = Header("")):
 @app.post("/inspect", dependencies=[Depends(control)])
 def inspect(body: dict, db=Depends(get_db)):
     from app.live.evidence import snapshot
+    from app.live.journey import journey_detail, journey_list
+
+    if "journeys" in body:
+        return dict(requests=journey_list(db, **body["journeys"]))
+    if "journey" in body:
+        return dict(journey=journey_detail(db, body["journey"]))
 
     return snapshot(db, body.get("run"), body.get("summary", False))
 

@@ -16,6 +16,8 @@ The launcher checks Docker, generates private configuration, builds the stack, w
 
 A fresh launcher install gets its own Compose project name in `.env`. Existing installations keep their original volumes, passwords and free ports. To upgrade, back up private data and overlay source files in the original folder. Keep its name, `.env` and `.phase11`. Stop with `docker compose stop` in that folder. Rerun the launcher to resume.
 
+For a two-laptop classroom, follow [Shared BankFlow setup](docs/SHARED_BANKFLOW_SETUP.md). The explicit LAN overlay adds a separate HTTPS listener and keeps the default loopback mapping.
+
 ## Browser trust
 
 **Optional HTTPS only.** After the first startup, add `BANKFLOW_BROWSER_MODE=https` to the private root `.env` and rerun the launcher. This switches the single browser listener to HTTPS/WSS. Only use this mode if the local CA is trusted. Set the value to `http` to return to portable mode.

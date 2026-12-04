@@ -65,7 +65,7 @@ export const BankOverviewTab = ({ data, onSelectTab, onSelectRequest }) => {
       value: summary.completed_requests,
       icon: CheckCircle2,
       color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
-      actionTab: 'requests',
+      actionTab: 'completed',
     },
     {
       title: 'Rejected Requests',

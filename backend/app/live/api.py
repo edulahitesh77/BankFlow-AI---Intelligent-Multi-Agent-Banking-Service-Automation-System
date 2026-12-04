@@ -5,7 +5,7 @@ import secrets
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -17,6 +17,7 @@ from app.config import settings
 from app.database import get_db
 from app.federation.security import rpc, BRANCH_SECRETS, ACCOUNT
 from app.live.evidence import snapshot, rows
+from app.live.journey import journey_detail, journey_list
 from app.models.user import User, UserRole
 from app.services.audit_service import AuditService
 
@@ -56,6 +57,40 @@ def inspect(
         and settings.ENVIRONMENT == "development"
         and os.getenv("DEMO_ENABLED") == "true"
     )
+    return data
+
+
+@router.get("/{branch}/journeys")
+def journeys(
+    branch: Branch,
+    source: Literal["LIVE", "REPLAY", "SIM"] = "LIVE",
+    status: Literal[
+        "all", "active", "completed", "review", "correction", "rejected"
+    ] = "all",
+    search: str = Query("", max_length=80),
+    user=Depends(require_bank_employee),
+    db=Depends(get_db),
+):
+    params = dict(source=source, status=status, search=search)
+    if branch == "MAIN":
+        return journey_list(db, **params)
+    return remote(branch, "/inspect", dict(journeys=params))["requests"]
+
+
+@router.get("/{branch}/journeys/{request_id}")
+def journey(
+    branch: Branch,
+    request_id: str,
+    user=Depends(require_bank_employee),
+    db=Depends(get_db),
+):
+    data = (
+        journey_detail(db, request_id)
+        if branch == "MAIN"
+        else remote(branch, "/inspect", dict(journey=request_id))["journey"]
+    )
+    if data is None:
+        raise HTTPException(404, "Request not found in this pool")
     return data
 
 

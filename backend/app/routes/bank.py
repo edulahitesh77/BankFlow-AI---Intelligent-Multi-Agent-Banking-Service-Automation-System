@@ -94,7 +94,7 @@ def get_human_review_requests(
     current_user: User = Depends(require_bank_employee),
     db: Session = Depends(get_db),
 ) -> BankRequestListResponse:
-    """List requests where review_required=True or status is HUMAN_REVIEW."""
+    """List requests currently awaiting human review."""
     return BankService.get_human_review_requests(db, page=page, page_size=page_size, search=search)
 
 
